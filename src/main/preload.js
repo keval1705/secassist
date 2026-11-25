@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('secassist', {
   saveReport: (report) => ipcRenderer.invoke('report:save', report),
   dataInfo: () => ipcRenderer.invoke('data:info'),
   pickDataDir: () => ipcRenderer.invoke('data:pickDir'),
+  setDataDir: (dir) => ipcRenderer.invoke('data:setDir', { dir }),
   sendChat: (request) => ipcRenderer.invoke('chat:send', request),
   chatOnce: (request) => ipcRenderer.invoke('chat:once', request),
   stopChat: (requestId) => ipcRenderer.invoke('chat:stop', { requestId }),

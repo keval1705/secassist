@@ -1187,11 +1187,53 @@ el.embedBtn.addEventListener('click', async () => {
 });
 
 el.storageBtn.addEventListener('click', async () => {
-  const result = await api.pickDataDir();
-  if (result?.canceled) {
-    return;
+  const info = await api.dataInfo();
+  const gb = (b) => (b / 1024 ** 3).toFixed(0);
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `Model / data storage — pick a drive (current: ${info.dataDir})`;
+  bubble.appendChild(head);
+
+  for (const d of info.drives) {
+    const row = document.createElement('div');
+    row.className = 'drive-row';
+    const isCurrent = info.dataDir.toLowerCase().startsWith(d.root.toLowerCase());
+    const label = document.createElement('span');
+    label.innerHTML = `<b>${d.root}</b> — ${gb(d.freeBytes)} GB free / ${gb(d.totalBytes)} GB`
+      + (isCurrent ? ' <span style="color:var(--accent)">● current</span>' : '');
+    const btn = makeButton({
+      label: isCurrent ? 'In use' : 'Use this drive',
+      className: 'btn btn-tool',
+      onClick: async () => {
+        if (isCurrent) {
+          return;
+        }
+        const target = `${d.root}SecAssist`;
+        await api.setDataDir(target);
+        setStatus(`Storage set to ${target} — new models download here. Restart to use it everywhere.`);
+      },
+    });
+    if (isCurrent) {
+      btn.disabled = true;
+    }
+    row.append(label, btn);
+    bubble.appendChild(row);
   }
-  setStatus(`Data now stored at ${result.dataDir} (restart to use existing downloads there)`);
+
+  const custom = makeButton({
+    label: 'Choose a custom folder…',
+    className: 'btn btn-ghost',
+    onClick: async () => {
+      const result = await api.pickDataDir();
+      if (!result?.canceled) {
+        setStatus(`Storage set to ${result.dataDir} — restart to use it everywhere.`);
+      }
+    },
+  });
+  custom.style.marginTop = '8px';
+  bubble.appendChild(custom);
+  scrollToBottom();
 });
 el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
 

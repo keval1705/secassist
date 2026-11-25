@@ -214,14 +214,16 @@ html, body {
 
 .code-block pre {
   margin: 0;
-  padding: 12px;
+  padding: 38px 12px 12px;   /* top room so long commands don't hide under the action buttons */
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--code-bg);
-  overflow-x: auto;
+  white-space: pre-wrap;      /* wrap long commands instead of hiding them behind a scrollbar */
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-.code-block pre code { padding: 0; background: none; }
+.code-block pre code { padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 
 /* Composer */

@@ -130,6 +130,17 @@
       <p class="modal-note">Download once, then everything runs offline. The engine (~25 MB) is downloaded automatically on first chat.</p>
       <div id="engineProgress" class="engine-progress hidden"></div>
       <div id="modelCards" class="model-cards"></div>
+
+      <h3 class="settings-sub">Add any GGUF model from Hugging Face</h3>
+      <p class="modal-note">Paste a GGUF repo and file (e.g. a quant by <code>bartowski</code> / <code>TheBloke</code>). It appears in the list above and downloads like the built-ins.</p>
+      <label class="field"><span>Hugging Face repo</span><input id="addModelRepo" type="text" placeholder="bartowski/Some-Model-GGUF"></label>
+      <label class="field"><span>GGUF file name</span><input id="addModelFile" type="text" placeholder="Some-Model-Q4_K_M.gguf"></label>
+      <label class="field"><span>Display name (optional)</span><input id="addModelName" type="text" placeholder="My model"></label>
+      <label class="field"><span>Approx size in GB (optional)</span><input id="addModelSize" type="number" placeholder="5"></label>
+      <div class="settings-actions">
+        <button id="addModelBtn" class="btn btn-primary">Add model</button>
+        <span id="addModelResult" class="ssh-test"></span>
+      </div>
     </div>
   </div>
 

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('secassist', {
   downloadModel: (modelId) => ipcRenderer.invoke('models:download', { modelId }),
   cancelDownload: (modelId) => ipcRenderer.invoke('models:cancel', { modelId }),
   removeModel: (modelId) => ipcRenderer.invoke('models:remove', { modelId }),
+  addModel: (fields) => ipcRenderer.invoke('models:add', fields),
   openFile: () => ipcRenderer.invoke('file:open'),
   saveFile: (filePath, content) => ipcRenderer.invoke('file:save', { filePath, content }),
   importScan: () => ipcRenderer.invoke('scan:import'),

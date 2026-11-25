@@ -59,6 +59,13 @@ ipcMain.handle('system:info', () => ({
 }));
 
 ipcMain.handle('models:list', () => models.listModels());
+ipcMain.handle('models:add', (event, { name, repo, file, sizeGb, minRamGb }) => {
+  try {
+    return { ok: true, model: models.addUserModel({ name, repo, file, sizeGb, minRamGb }) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 ipcMain.handle('models:download', async (event, { modelId }) => {
   await models.downloadModel({

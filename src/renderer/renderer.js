@@ -113,6 +113,12 @@ const el = {
   closeModelsBtn: document.getElementById('closeModelsBtn'),
   engineProgress: document.getElementById('engineProgress'),
   modelCards: document.getElementById('modelCards'),
+  addModelRepo: document.getElementById('addModelRepo'),
+  addModelFile: document.getElementById('addModelFile'),
+  addModelName: document.getElementById('addModelName'),
+  addModelSize: document.getElementById('addModelSize'),
+  addModelBtn: document.getElementById('addModelBtn'),
+  addModelResult: document.getElementById('addModelResult'),
 };
 
 function savePref(key, value) {
@@ -1655,6 +1661,26 @@ el.testMsfBtn.addEventListener('click', async () => {
 
 el.modelSelect.addEventListener('change', () => { useModel(el.modelSelect.value); updateModelBadge(); });
 el.manageModelsBtn.addEventListener('click', openModels);
+
+el.addModelBtn.addEventListener('click', async () => {
+  el.addModelResult.textContent = 'Adding…';
+  const r = await api.addModel({
+    name: el.addModelName.value,
+    repo: el.addModelRepo.value,
+    file: el.addModelFile.value,
+    sizeGb: el.addModelSize.value,
+  });
+  if (!r?.ok) {
+    el.addModelResult.textContent = r?.error || 'Could not add';
+    return;
+  }
+  el.addModelResult.textContent = `Added "${r.model.name}" — Download it above.`;
+  el.addModelRepo.value = '';
+  el.addModelFile.value = '';
+  el.addModelName.value = '';
+  el.addModelSize.value = '';
+  await refreshModels();
+});
 el.closeModelsBtn.addEventListener('click', () => el.modelsModal.classList.add('hidden'));
 
 function resetChat() {

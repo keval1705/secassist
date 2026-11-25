@@ -186,6 +186,8 @@ async function streamChat({ messages, onToken, signal }) {
       messages,
       stream: true,
       temperature: 0.3,
+      repeat_penalty: 1.18,   // stop runaway token repetition loops
+      max_tokens: 2048,       // hard cap so a degenerating model can't loop forever
     }),
     signal,
   });
@@ -280,7 +282,7 @@ async function chatOnceStream({ messages, tools, responseFormat, onToken, signal
   if (!server) {
     throw new Error('Engine is not running');
   }
-  const body = { messages, stream: true, temperature: 0.2 };
+  const body = { messages, stream: true, temperature: 0.2, repeat_penalty: 1.18, max_tokens: 2048 };
   if (responseFormat) {
     body.response_format = responseFormat;
   } else if (tools) {
@@ -360,6 +362,8 @@ async function chatOnce({ messages, tools, signal }) {
       tool_choice: 'auto',
       stream: false,
       temperature: 0.3,
+      repeat_penalty: 1.18,
+      max_tokens: 2048,
     }),
     signal,
   });

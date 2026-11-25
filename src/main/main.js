@@ -466,7 +466,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
 
     send('chat:status', { requestId, status: 'Thinking…' });
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
+    const systemContent = [mode.prompt, kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     const message = await engine.chatOnceStream({

@@ -701,6 +701,7 @@ function useModel(modelId) {
   state.modelId = modelId;
   savePref('modelId', modelId);
   renderModelSelect();
+  updateModelBadge();
   el.modelsModal.classList.add('hidden');
 }
 
@@ -720,6 +721,7 @@ async function downloadModel(modelId) {
     }
   }
   await refreshModels();
+  updateModelBadge();
 }
 
 async function removeModel(modelId, label) {
@@ -1544,7 +1546,14 @@ el.storageBtn.addEventListener('click', async () => {
         }
         const target = `${d.root}SecAssist`;
         await api.setDataDir(target);
-        setStatus(`Storage set to ${target} — new models download here. Restart to use it everywhere.`);
+        await refreshModels();
+        updateModelBadge();
+        refreshKaliBadge();
+        if (state.view === 'dashboard') {
+          openDashboard();
+        }
+        bubble.remove();
+        setStatus(`Storage set to ${target} — models on this drive are now available.`);
       },
     });
     if (isCurrent) {

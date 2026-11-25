@@ -313,14 +313,26 @@ async function runAgentTurn(content) {
       }
       messages.push(message);
 
-      if (message.content?.trim()) {
+      // Fallback: some models emit the tool call as a ```json block in content
+      // instead of structured tool_calls — parse those so the agent still works.
+      let calls = message.tool_calls || [];
+      if (!calls.length) {
+        const parsed = parseContentToolCalls(message.content);
+        if (parsed.length) {
+          calls = parsed;
+          messages[messages.length - 1] = { role: 'assistant', content: '', tool_calls: calls };
+        }
+      }
+
+      if (calls.length) {
+        state.answerEl.remove();   // this step was a tool call, not prose
+      } else if (message.content?.trim()) {
         logEngage({ type: 'assistant', text: message.content });
       } else {
-        state.answerEl.remove();   // pure tool-call step, no text
+        state.answerEl.remove();
       }
       state.answerEl = null;
 
-      const calls = message.tool_calls || [];
       if (!calls.length) {
         state.history.push({ role: 'assistant', content: message.content || '(no answer)' });
         break;
@@ -345,6 +357,42 @@ async function runAgentTurn(content) {
     setStatus('');
     el.input.focus();
   }
+}
+
+// Extracts tool calls a model wrote as ```json {"name","arguments"}``` in its text
+function parseContentToolCalls(content) {
+  if (!content) {
+    return [];
+  }
+  const calls = [];
+  const blocks = [];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/g;
+  let m;
+  while ((m = fence.exec(content))) {
+    blocks.push(m[1]);
+  }
+  if (!blocks.length) {
+    blocks.push(content);
+  }
+  for (const block of blocks) {
+    const jsonMatch = block.match(/\{[\s\S]*?"name"[\s\S]*?\}\s*$/) || block.match(/\{[\s\S]*"name"[\s\S]*\}/);
+    if (!jsonMatch) {
+      continue;
+    }
+    try {
+      const obj = JSON.parse(jsonMatch[0]);
+      if (obj && obj.name) {
+        calls.push({
+          id: `call_${Math.random().toString(36).slice(2, 10)}`,
+          type: 'function',
+          function: { name: obj.name, arguments: JSON.stringify(obj.arguments || obj.parameters || {}) },
+        });
+      }
+    } catch (err) {
+      // not valid JSON, skip
+    }
+  }
+  return calls;
 }
 
 async function runToolCall(call) {

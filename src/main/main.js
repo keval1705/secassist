@@ -1,0 +1,500 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const config = require('./config');
+const { MAX_ATTACH_CHARS } = require('./config');
+const rag = require('./rag');
+const { TOOLS } = require('./tools');
+const { MODES } = require('./prompts');
+const engine = require('./engine');
+const models = require('./models');
+const { fetchUrl } = require('./fetchurl');
+const { loadSettings, saveSettings } = require('./settings');
+const { runOnKali } = require('./runner');
+const lessons = require('./lessons');
+
+// requestId → AbortController of a running chat stream
+const activeChats = new Map();
+let mainWindow = null;
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'SecAssist',
+    backgroundColor: '#0f1419',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  mainWindow.removeMenu();
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // The UI never navigates or opens new windows (blocks links inside model output)
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
+ipcMain.handle('system:info', () => ({
+  platform: process.platform,
+  arch: process.arch,
+  ramGb: Math.round(os.totalmem() / 1024 ** 3),
+  cpuCount: os.cpus().length,
+  cpuModel: os.cpus()?.[0]?.model,
+  engineInstalled: engine.isEngineInstalled(),
+  modes: Object.entries(MODES).map(([id, mode]) => ({ id, label: mode.label, desc: mode.desc })),
+}));
+
+ipcMain.handle('models:list', () => models.listModels());
+
+ipcMain.handle('models:download', async (event, { modelId }) => {
+  await models.downloadModel({
+    modelId,
+    onProgress: (progress) => send('models:progress', { modelId, ...progress }),
+  });
+});
+
+ipcMain.handle('models:cancel', (event, { modelId }) => models.cancelDownload(modelId));
+
+ipcMain.handle('models:remove', (event, { modelId }) => {
+  // Release the file lock first if this model is loaded (Windows cannot delete open files)
+  engine.stopServer();
+  models.removeModel(modelId);
+});
+
+ipcMain.handle('shot:capture', async (event, { url }) => {
+  try {
+    return { ok: true, ...(await require('./screenshot').captureUrl(url)) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('scan:import', async () => {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pick a scan file (nmap .xml, nuclei .jsonl, or any scan output)',
+    properties: ['openFile'],
+  });
+  if (picked.canceled || !picked.filePaths?.length) {
+    return null;
+  }
+  const content = require('fs').readFileSync(picked.filePaths[0], 'utf8');
+  const scanimport = require('./scanimport');
+  const summary = scanimport.summarize(content);
+  // Auto CVE/exploit leads for an nmap import
+  if (summary.kind === 'nmap') {
+    const cve = require('./cve');
+    const services = [];
+    for (const host of scanimport.parseNmapXml(content)) {
+      for (const p of host.ports) {
+        services.push({ service: p.service, product: p.product, version: p.version });
+      }
+    }
+    const leads = cve.enrich(services);
+    if (leads.length) {
+      summary.text += `\n\n${cve.summarize(leads)}`;
+    }
+  }
+  return { name: require('path').basename(picked.filePaths[0]), ...summary };
+});
+
+ipcMain.handle('file:open', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+  });
+  if (result.canceled || !result.filePaths?.length) {
+    return null;
+  }
+  const filePath = result.filePaths[0];
+  const content = fs.readFileSync(filePath, 'utf8');
+  return {
+    name: path.basename(filePath),
+    content: content.slice(0, MAX_ATTACH_CHARS),
+    truncated: content.length > MAX_ATTACH_CHARS,
+    totalChars: content.length,
+  };
+});
+
+ipcMain.handle('url:fetch', (event, { url }) => fetchUrl(url));
+
+ipcMain.handle('settings:get', () => loadSettings());
+ipcMain.handle('settings:save', (event, { settings }) => saveSettings(settings));
+const loot = require('./loot');
+
+const verify = require('./verify');
+
+ipcMain.handle('kali:run', async (event, { command, expect }) => {
+  const result = await runOnKali(command);
+  // Verification: judge success/failure so the agent can adapt
+  const combined = `${result.stdout || ''}\n${result.stderr || ''}`;
+  const v = verify.evaluate({ output: combined, code: result.code, expect });
+  result.verdict = v.verdict;
+  result.verdictReason = v.reason;
+  // Self-learning: remember whether this command worked on this target
+  if (result.code !== null) {
+    lessons.addLesson({
+      target: result.target,
+      command,
+      outcome: result.ok ? 'worked' : 'failed',
+      note: result.ok ? '' : (result.stderr || '').trim().slice(0, 120),
+    });
+    // Loot: auto-capture creds/hashes/tokens from the output
+    loot.extractFrom(`${result.stdout || ''}\n${result.stderr || ''}`, command.slice(0, 80));
+  }
+  // Privesc: if the output looks like privesc enum, attach a ranked summary
+  if (/NOPASSWD|cap_setuid|linpeas|SUID|lse_|exploit suggester/i.test(combined)) {
+    const privesc = require('./privesc');
+    const findings = privesc.parseLinux(combined);
+    if (findings.length) {
+      result.privesc = privesc.summarize(findings);
+    }
+  }
+  return result;
+});
+
+const hashcrack = require('./hashcrack');
+
+ipcMain.handle('loot:list', () => loot.readAll());
+ipcMain.handle('rules:gen', (event, { strings, title }) => {
+  const dr = require('./detectrules');
+  return {
+    yara: dr.yaraRule({ name: title || 'secassist_iocs', strings: strings || [] }),
+    sigma: dr.sigmaRule({ title: title || 'SecAssist IOC match', product: 'any', selection: { payload: (strings || [])[0] || '' } }),
+  };
+});
+ipcMain.handle('hash:crack', async (event, { hash }) => {
+  const type = hashcrack.detectHashType(hash);
+  if (!type.mode && type.mode !== 0) {
+    return { ok: false, type: type.name, output: `Cannot auto-crack: hash type is ${type.name}` };
+  }
+  const command = hashcrack.buildHashcatCommand(hash, type.mode);
+  const result = await runOnKali(command);
+  const cracked = hashcrack.parseCracked(result.stdout);
+  // Cracked plaintext goes back into loot
+  for (const item of cracked) {
+    loot.addLoot({ type: 'cred', value: `${item.hash.slice(0, 12)}…:${item.plain}`, source: 'hashcat', note: `${type.name} cracked` });
+  }
+  return { ok: true, type: type.name, mode: type.mode, cracked, output: result.stdout || result.stderr };
+});
+ipcMain.handle('loot:add', (event, { item }) => loot.addLoot(item));
+
+const revshell = require('./revshell');
+ipcMain.handle('revshell:generate', (event, { lhost, lport, shell }) => ({
+  payloads: revshell.generate({ lhost, lport, shell }),
+  listeners: revshell.listeners({ lport }),
+  ttyUpgrade: revshell.TTY_UPGRADE,
+}));
+
+ipcMain.handle('lessons:list', () => lessons.readAll());
+ipcMain.handle('audit:list', () => require('./audit').readAudit());
+
+const kalitools = require('./kalitools');
+ipcMain.handle('kali:detectTools', async () => {
+  const result = await runOnKali(kalitools.detectCommand());
+  if (!result.ok) {
+    return { ok: false, error: result.stderr || 'Could not reach Kali' };
+  }
+  const parsed = kalitools.parseAndSave(result.stdout);
+  return { ok: true, ...parsed };
+});
+ipcMain.handle('kali:toolsStatus', () => kalitools.load());
+
+const msf = require('./msf');
+const { checkScope } = require('./scope');
+const { appendAudit } = require('./audit');
+
+ipcMain.handle('msf:exec', async (event, { command }) => {
+  const { msf: cfg, scope } = loadSettings();
+  if (!cfg.host) {
+    return { ok: false, output: 'Metasploit RPC is not configured. Open Settings and set the msfrpcd host.' };
+  }
+  // Same scope guard as the SSH runner (blocks set RHOSTS <out-of-scope>)
+  const scopeCheck = checkScope(command, scope);
+  if (!scopeCheck.allowed) {
+    appendAudit({ event: 'blocked', target: `msf@${cfg.host}`, command, reason: scopeCheck.reason });
+    return { ok: false, blocked: true, output: `BLOCKED by scope guard: ${scopeCheck.reason}` };
+  }
+  try {
+    const output = await msf.consoleExec(cfg, command);
+    appendAudit({ event: 'msf', target: `msf@${cfg.host}`, command });
+    loot.extractFrom(output, `msf: ${command.slice(0, 60)}`);
+    return { ok: true, output };
+  } catch (err) {
+    msf.reset(cfg);
+    return { ok: false, output: err.message };
+  }
+});
+
+ipcMain.handle('msf:test', async () => {
+  const { msf: cfg } = loadSettings();
+  if (!cfg.host) {
+    return { ok: false, error: 'Set the msfrpcd host first' };
+  }
+  try {
+    return await msf.testConnection(cfg);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('rag:status', () => rag.status());
+ipcMain.handle('rag:query', async (event, { text }) => {
+  // Hybrid (BM25 + semantic) when embeddings are built, else BM25
+  if (rag.loadVectors() && fs.existsSync(config.embedModelPath())) {
+    try {
+      const serverBin = await engine.ensureEngine({ onProgress: () => {} });
+      await engine.startEmbedServer({ serverBin, modelPath: config.embedModelPath() });
+      const [queryVec] = await engine.embed([text]);
+      return rag.hybridSearch(text, queryVec);
+    } catch (err) {
+      return rag.search(text);
+    }
+  }
+  return rag.search(text);
+});
+
+ipcMain.handle('rag:buildEmbeddings', async () => {
+  try {
+    const { downloadFile } = require('./download');
+    if (!fs.existsSync(config.embedModelPath())) {
+      send('rag:status', { status: 'Downloading embedding model…' });
+      await downloadFile({
+        url: config.embedModelUrl(),
+        dest: config.embedModelPath(),
+        onProgress: (p) => send('rag:progress', { name: config.EMBED_MODEL.file, ...p }),
+      });
+    }
+    const serverBin = await engine.ensureEngine({ onProgress: () => {} });
+    await engine.startEmbedServer({ serverBin, modelPath: config.embedModelPath() });
+    const result = await rag.embedAndStore({
+      embedFn: (texts) => engine.embed(texts),
+      onProgress: (p) => send('rag:progress', { name: 'embedding chunks', doneBytes: p.done, totalBytes: p.total }),
+    });
+    return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('rag:download', async () => {
+  try {
+    const result = await rag.downloadSources({
+      onProgress: (p) => send('rag:progress', p),
+    });
+    return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('rag:ingest', async () => {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pick the folder with HackTricks .md files and/or exploit-db files_exploits.csv',
+    properties: ['openDirectory'],
+  });
+  if (picked.canceled || !picked.filePaths?.length) {
+    return { canceled: true };
+  }
+  return rag.ingestFolder(picked.filePaths[0]);
+});
+
+ipcMain.handle('report:save', async (event, { markdown, html, defaultName }) => {
+  const picked = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: defaultName,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  });
+  if (picked.canceled || !picked.filePath) {
+    return { canceled: true };
+  }
+  const mdPath = picked.filePath;
+  fs.writeFileSync(mdPath, markdown);
+
+  // PDF via an offscreen window → printToPDF (no external dependency)
+  let pdfPath = mdPath.replace(/\.md$/i, '') + '.pdf';
+  try {
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+    fs.writeFileSync(pdfPath, pdf);
+    win.destroy();
+  } catch (err) {
+    pdfPath = null;
+  }
+  return { mdPath, pdfPath };
+});
+
+ipcMain.handle('pivot:generate', (event, { tool, lhost, lport, targetNet }) =>
+  require('./pivot').generate({ tool, lhost, lport, targetNet }));
+
+const scheduler = require('./scheduler');
+ipcMain.handle('schedule:start', (event, { target, intervalMin }) => {
+  const scanimport = require('./scanimport');
+  return scheduler.start({
+    target,
+    intervalMs: Math.max(1, Number(intervalMin) || 10) * 60000,
+    runFn: async (t) => {
+      const res = await runOnKali(`nmap -sV -oX - ${t}`);
+      return scanimport.parseNmapXml(res.stdout || '');
+    },
+    onResult: (r) => send('schedule:result', r),
+  });
+});
+ipcMain.handle('schedule:stop', () => scheduler.stop());
+ipcMain.handle('schedule:status', () => scheduler.status());
+
+ipcMain.handle('scan:diff', async () => {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pick TWO nmap XML files (old scan, then new scan)',
+    properties: ['openFile', 'multiSelections'],
+  });
+  if (picked.canceled || (picked.filePaths?.length || 0) < 2) {
+    return { ok: false, error: 'Pick two nmap XML files' };
+  }
+  const scanimport = require('./scanimport');
+  const scandiff = require('./scandiff');
+  const fsmod = require('fs');
+  const [a, b] = picked.filePaths.map((f) => scanimport.parseNmapXml(fsmod.readFileSync(f, 'utf8')));
+  return { ok: true, text: scandiff.summarize(scandiff.diffScans(a, b)) };
+});
+
+const projects = require('./projects');
+ipcMain.handle('projects:list', () => projects.listProjects(config.dataDir()));
+ipcMain.handle('projects:create', (event, { name }) => {
+  const entry = projects.createProject(config.dataDir(), name);
+  config.setActiveProject(entry.slug);
+  rag.resetCaches();
+  return entry;
+});
+ipcMain.handle('projects:switch', (event, { slug }) => {
+  projects.setActive(config.dataDir(), slug);
+  config.setActiveProject(slug);
+  rag.resetCaches();
+  engine.stopServer();
+  return projects.listProjects(config.dataDir());
+});
+
+const recon = require('./recon');
+ipcMain.handle('recon:first', (event, { target }) => recon.firstStep(target));
+ipcMain.handle('recon:next', (event, { target, nmapOutput }) => recon.nextSteps(target, nmapOutput));
+
+ipcMain.handle('data:info', () => ({ dataDir: config.dataDir(), drives: config.listDrives() }));
+ipcMain.handle('data:setDir', (event, { dir }) => {
+  engine.stopServer();
+  return config.setDataDir(dir);
+});
+ipcMain.handle('data:pickDir', async () => {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Pick a folder on any drive to store models, engine and RAG index',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (picked.canceled || !picked.filePaths?.length) {
+    return { canceled: true };
+  }
+  engine.stopServer();
+  return { dataDir: config.setDataDir(picked.filePaths[0]) };
+});
+
+ipcMain.handle('chat:send', async (event, { requestId, modelId, modeId, messages }) => {
+  const model = models.findModel(modelId);
+  const mode = MODES[modeId] || MODES.chat;
+  const controller = new AbortController();
+  activeChats.set(requestId, controller);
+
+  try {
+    send('chat:status', { requestId, status: 'Preparing engine…' });
+    const serverBin = await engine.ensureEngine({
+      onProgress: (progress) => send('engine:progress', progress),
+    });
+
+    send('chat:status', { requestId, status: `Loading ${model.name}…` });
+    await engine.startServer({
+      serverBin,
+      modelPath: models.modelPath(model),
+    });
+
+    send('chat:status', { requestId, status: 'Thinking…' });
+    // Ground + self-learning: inject RAG references and past lessons for the latest message
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
+      .filter(Boolean)
+      .join('\n\n');
+    await engine.streamChat({
+      messages: [{ role: 'system', content: systemContent }].concat(messages),
+      onToken: (token) => send('chat:token', { requestId, token }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      throw err;
+    }
+  } finally {
+    activeChats.delete(requestId);
+  }
+});
+
+ipcMain.handle('chat:stop', (event, { requestId }) => activeChats.get(requestId)?.abort());
+
+// One agent step: model may return tool_calls for the renderer to execute (with approval)
+ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages }) => {
+  const model = models.findModel(modelId);
+  const mode = MODES[modeId] || MODES.chat;
+  const controller = new AbortController();
+  activeChats.set(requestId, controller);
+  try {
+    send('chat:status', { requestId, status: 'Preparing engine…' });
+    const serverBin = await engine.ensureEngine({
+      onProgress: (progress) => send('engine:progress', progress),
+    });
+    await engine.startServer({ serverBin, modelPath: models.modelPath(model) });
+
+    send('chat:status', { requestId, status: 'Thinking…' });
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
+      .filter(Boolean)
+      .join('\n\n');
+    const message = await engine.chatOnceStream({
+      messages: [{ role: 'system', content: systemContent }].concat(messages),
+      tools: TOOLS,
+      onToken: (token) => send('chat:token', { requestId, token }),
+      signal: controller.signal,
+    });
+    return { message };
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      return { message: { role: 'assistant', content: '' }, aborted: true };
+    }
+    throw err;
+  } finally {
+    activeChats.delete(requestId);
+    send('chat:status', { requestId, status: '' });
+  }
+});
+
+app.whenReady().then(() => {
+  config.initDataDir();   // first run → pick the largest drive, then remember it
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('before-quit', () => engine.stopServer());

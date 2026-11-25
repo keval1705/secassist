@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>SecAssist</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">&gt;_</span>
+        <div>
+          <div class="brand-name">SecAssist</div>
+          <div class="brand-sub">Offline security AI</div>
+        </div>
+      </div>
+
+      <div class="section-label">Mode</div>
+      <nav id="modeList" class="mode-list"></nav>
+
+      <div class="section-label">Model</div>
+      <select id="modelSelect" class="model-select"></select>
+      <button id="manageModelsBtn" class="btn btn-ghost">Manage models</button>
+
+      <div class="section-label">Setup</div>
+      <div class="btn-grid">
+        <button id="settingsBtn" class="btn btn-tool">Kali SSH</button>
+        <button id="projectsBtn" class="btn btn-tool">Projects</button>
+        <button id="storageBtn" class="btn btn-tool">Storage</button>
+        <button id="ragBtn" class="btn btn-tool">RAG data</button>
+        <button id="embedBtn" class="btn btn-tool">Embeddings</button>
+      </div>
+
+      <div class="section-label">Recon &amp; attack</div>
+      <div class="btn-grid">
+        <button id="reconBtn" class="btn btn-tool">Recon chain</button>
+        <button id="importScanBtn" class="btn btn-tool">Import scan</button>
+        <button id="diffBtn" class="btn btn-tool">Diff scans</button>
+        <button id="scheduleBtn" class="btn btn-tool">Schedule</button>
+        <button id="pivotBtn" class="btn btn-tool">Pivot</button>
+        <button id="revshellBtn" class="btn btn-tool">Rev shell</button>
+      </div>
+
+      <div class="section-label">Loot &amp; output</div>
+      <div class="btn-grid">
+        <button id="lootBtn" class="btn btn-tool">Loot</button>
+        <button id="rulesBtn" class="btn btn-tool">Rules</button>
+        <button id="reportBtn" class="btn btn-tool">Report</button>
+        <button id="auditBtn" class="btn btn-tool">Audit log</button>
+      </div>
+
+      <button id="newChatBtn" class="btn btn-ghost new-chat">+ New chat</button>
+
+      <div class="sidebar-foot">
+        <div id="sysInfo" class="sys-info"></div>
+        <div class="privacy">100% local · nothing leaves this PC</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="mode-head">
+          <div id="modeTitle" class="mode-title"></div>
+          <div id="modeDesc" class="mode-desc"></div>
+        </div>
+        <div id="statusText" class="status-text"></div>
+      </header>
+
+      <section id="messages" class="messages">
+        <div id="emptyState" class="empty">
+          <h1>Authorized labs only.</h1>
+          <p>Paste logs, attach source code, ask for a defensive script or a CTF concept. The model runs on this PC; suggested commands are never executed by the app.</p>
+        </div>
+      </section>
+
+      <footer class="composer">
+        <div id="attachChip" class="attach-chip hidden">
+          <span id="attachName"></span>
+          <button id="attachClear" class="chip-x" title="Remove file">×</button>
+        </div>
+        <div class="composer-row">
+          <button id="attachBtn" class="btn btn-icon" title="Attach a log or source file">📎</button>
+          <button id="urlBtn" class="btn btn-icon" title="Fetch a URL typed in the box (authorized target)">🌐</button>
+          <button id="shotBtn" class="btn btn-icon" title="Screenshot a URL typed in the box">📷</button>
+          <textarea id="input" rows="3" placeholder="Paste logs / code or ask a question… (Enter to send, Shift+Enter for new line)"></textarea>
+          <button id="sendBtn" class="btn btn-primary">Send</button>
+          <button id="stopBtn" class="btn btn-danger hidden">Stop</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div id="modelsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Models</h2>
+        <button id="closeModelsBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Download once, then everything runs offline. The engine (~25 MB) is downloaded automatically on first chat.</p>
+      <div id="engineProgress" class="engine-progress hidden"></div>
+      <div id="modelCards" class="model-cards"></div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Kali SSH settings</h2>
+        <button id="closeSettingsBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Commands you approve run on this host over SSH. Use key-based auth (password prompts are not supported). Every command still needs your Run click + confirm.</p>
+      <label class="field"><span>Host / IP</span><input id="sshHost" type="text" placeholder="192.168.1.50"></label>
+      <label class="field"><span>Port</span><input id="sshPort" type="number" value="22"></label>
+      <label class="field"><span>User</span><input id="sshUser" type="text" placeholder="kali"></label>
+      <label class="field"><span>Private key file (optional)</span><input id="sshKey" type="text" placeholder="C:\Users\you\.ssh\id_ed25519"></label>
+      <label class="field"><span>Scope — allowed targets (one per line: IP, CIDR, or host). Empty = no limit.</span><textarea id="scopeBox" rows="3" placeholder="10.10.10.5&#10;192.168.1.0/24&#10;lab.example.test"></textarea></label>
+
+      <h3 class="settings-sub">Metasploit RPC (optional) — start on Kali: <code>msfrpcd -U msf -P yourpass -p 55553 -S</code> (-S = no SSL)</h3>
+      <label class="field"><span>RPC host / IP</span><input id="msfHost" type="text" placeholder="same as Kali IP"></label>
+      <label class="field"><span>RPC port</span><input id="msfPort" type="number" value="55553"></label>
+      <label class="field"><span>RPC user</span><input id="msfUser" type="text" placeholder="msf"></label>
+      <label class="field"><span>RPC password</span><input id="msfPass" type="password" placeholder="msfrpcd password"></label>
+      <label class="field field-row"><input id="msfSsl" type="checkbox" checked><span>Use SSL (default msfrpcd uses SSL; uncheck if started with -S)</span></label>
+      <div class="settings-actions">
+        <button id="testMsfBtn" class="btn">Test Metasploit</button>
+        <span id="msfTestResult" class="ssh-test"></span>
+      </div>
+
+      <div class="settings-actions">
+        <button id="saveSettingsBtn" class="btn btn-primary">Save</button>
+        <button id="testSettingsBtn" class="btn">Test connection</button>
+        <span id="sshTestResult" class="ssh-test"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

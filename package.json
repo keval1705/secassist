@@ -1,0 +1,61 @@
+{
+  "name": "secassist",
+  "productName": "SecAssist",
+  "version": "0.1.0",
+  "description": "Offline AI security assistant for authorized labs: log analysis, OWASP code audit, defensive scripts, CTF tutor",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "mcp": "node src/mcp/mcp-server.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2",
+    "extract-zip": "^2.0.1",
+    "tar": "^7.4.3"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.secassist.app",
+    "productName": "SecAssist",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "vendor/vcruntime",
+          "to": "vcruntime",
+          "filter": [
+            "*.dll"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.developer-tools"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development"
+    }
+  }
+}

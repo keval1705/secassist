@@ -1,0 +1,1321 @@
+const api = window.secassist;
+
+// Keep chat history under ~6k tokens so prompt + answer fit the 8k context
+const HISTORY_CHAR_BUDGET = 24000;
+
+const state = {
+  modes: [],
+  modeId: 'chat',
+  models: [],
+  modelId: null,
+  history: [],
+  attachment: null,
+  requestId: null,
+  answer: '',
+  answerEl: null,
+  renderQueued: false,
+  sshReady: false,
+  sshTarget: '',
+  engagement: [],
+};
+
+// Records each step so the report can be rebuilt later
+function logEngage(entry) {
+  state.engagement.push({ ...entry, at: new Date().toISOString() });
+}
+
+const el = {
+  modeList: document.getElementById('modeList'),
+  modelSelect: document.getElementById('modelSelect'),
+  manageModelsBtn: document.getElementById('manageModelsBtn'),
+  settingsBtn: document.getElementById('settingsBtn'),
+  ragBtn: document.getElementById('ragBtn'),
+  embedBtn: document.getElementById('embedBtn'),
+  storageBtn: document.getElementById('storageBtn'),
+  reportBtn: document.getElementById('reportBtn'),
+  reconBtn: document.getElementById('reconBtn'),
+  importScanBtn: document.getElementById('importScanBtn'),
+  lootBtn: document.getElementById('lootBtn'),
+  revshellBtn: document.getElementById('revshellBtn'),
+  rulesBtn: document.getElementById('rulesBtn'),
+  auditBtn: document.getElementById('auditBtn'),
+  newChatBtn: document.getElementById('newChatBtn'),
+  settingsModal: document.getElementById('settingsModal'),
+  closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+  sshHost: document.getElementById('sshHost'),
+  sshPort: document.getElementById('sshPort'),
+  sshUser: document.getElementById('sshUser'),
+  sshKey: document.getElementById('sshKey'),
+  scopeBox: document.getElementById('scopeBox'),
+  msfHost: document.getElementById('msfHost'),
+  msfPort: document.getElementById('msfPort'),
+  msfUser: document.getElementById('msfUser'),
+  msfPass: document.getElementById('msfPass'),
+  msfSsl: document.getElementById('msfSsl'),
+  testMsfBtn: document.getElementById('testMsfBtn'),
+  msfTestResult: document.getElementById('msfTestResult'),
+  saveSettingsBtn: document.getElementById('saveSettingsBtn'),
+  testSettingsBtn: document.getElementById('testSettingsBtn'),
+  sshTestResult: document.getElementById('sshTestResult'),
+  sysInfo: document.getElementById('sysInfo'),
+  modeTitle: document.getElementById('modeTitle'),
+  modeDesc: document.getElementById('modeDesc'),
+  statusText: document.getElementById('statusText'),
+  messages: document.getElementById('messages'),
+  emptyState: document.getElementById('emptyState'),
+  attachChip: document.getElementById('attachChip'),
+  attachName: document.getElementById('attachName'),
+  attachClear: document.getElementById('attachClear'),
+  attachBtn: document.getElementById('attachBtn'),
+  urlBtn: document.getElementById('urlBtn'),
+  shotBtn: document.getElementById('shotBtn'),
+  pivotBtn: document.getElementById('pivotBtn'),
+  diffBtn: document.getElementById('diffBtn'),
+  scheduleBtn: document.getElementById('scheduleBtn'),
+  projectsBtn: document.getElementById('projectsBtn'),
+  input: document.getElementById('input'),
+  sendBtn: document.getElementById('sendBtn'),
+  stopBtn: document.getElementById('stopBtn'),
+  modelsModal: document.getElementById('modelsModal'),
+  closeModelsBtn: document.getElementById('closeModelsBtn'),
+  engineProgress: document.getElementById('engineProgress'),
+  modelCards: document.getElementById('modelCards'),
+};
+
+function savePref(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch (err) {
+    // Storage unavailable: preference is just not remembered
+  }
+}
+
+function loadPref(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (err) {
+    return null;
+  }
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 ** 3) {
+    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  }
+  return `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+function cleanError(err) {
+  return String(err?.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
+function setStatus(text) {
+  el.statusText.textContent = text || '';
+}
+
+// ---------- Markdown (escape first, then a small safe subset) ----------
+
+function escapeHtml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderInline(text) {
+  return escapeHtml(text)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function renderTextBlock(text) {
+  const html = [];
+  let isListOpen = false;
+  for (const line of text.split('\n')) {
+    const bullet = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    if (bullet) {
+      if (!isListOpen) {
+        html.push('<ul>');
+        isListOpen = true;
+      }
+      html.push(`<li>${renderInline(bullet[1])}</li>`);
+      continue;
+    }
+    if (isListOpen) {
+      html.push('</ul>');
+      isListOpen = false;
+    }
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    if (heading) {
+      const level = Math.min(heading[1].length + 1, 4);
+      html.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+    } else if (line.trim()) {
+      html.push(`<p>${renderInline(line)}</p>`);
+    }
+  }
+  if (isListOpen) {
+    html.push('</ul>');
+  }
+  return html.join('');
+}
+
+function renderMarkdown(markdown) {
+  // Even parts are prose, odd parts are fenced code (first line is the language)
+  return markdown.split('```').map((part, index) => {
+    if (index % 2 === 0) {
+      return renderTextBlock(part);
+    }
+    const firstNewline = part.indexOf('\n');
+    const lang = firstNewline >= 0 ? part.slice(0, firstNewline).trim().toLowerCase() : '';
+    const code = firstNewline >= 0 ? part.slice(firstNewline + 1) : part;
+    // Only shell-like blocks get a Run button; prose/code audits do not
+    const runnable = ['bash', 'sh', 'shell', 'console', 'zsh', ''].includes(lang);
+    const runBtn = runnable ? '<button class="btn run-btn">▶ Run on Kali</button>' : '';
+    return '<div class="code-block"><div class="code-actions">'
+      + `<button class="btn copy-btn">Copy</button>${runBtn}</div>`
+      + `<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`;
+  }).join('');
+}
+
+// ---------- Messages ----------
+
+function scrollToBottom() {
+  el.messages.scrollTop = el.messages.scrollHeight;
+}
+
+function addBubble(className) {
+  el.emptyState.classList.add('hidden');
+  const bubble = document.createElement('div');
+  bubble.className = `msg ${className}`;
+  el.messages.appendChild(bubble);
+  scrollToBottom();
+  return bubble;
+}
+
+function addUserBubble({ text, fileName }) {
+  const bubble = addBubble('msg-user');
+  if (fileName) {
+    const fileTag = document.createElement('span');
+    fileTag.className = 'msg-file';
+    fileTag.textContent = fileName;
+    bubble.appendChild(fileTag);
+  }
+  bubble.appendChild(document.createTextNode(text));
+}
+
+function renderAnswer() {
+  state.renderQueued = false;
+  if (state.answerEl) {
+    state.answerEl.innerHTML = renderMarkdown(state.answer);
+    scrollToBottom();
+  }
+}
+
+function queueAnswerRender() {
+  if (!state.renderQueued) {
+    state.renderQueued = true;
+    requestAnimationFrame(renderAnswer);
+  }
+}
+
+function trimHistory(history) {
+  const kept = [];
+  let usedChars = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    usedChars += history[i]?.content?.length || 0;
+    if (kept.length > 0 && usedChars > HISTORY_CHAR_BUDGET) {
+      break;
+    }
+    kept.unshift(history[i]);
+  }
+  return kept;
+}
+
+function setBusy(isBusy) {
+  el.sendBtn.classList.toggle('hidden', isBusy);
+  el.stopBtn.classList.toggle('hidden', !isBusy);
+  el.input.disabled = isBusy;
+  el.attachBtn.disabled = isBusy;
+}
+
+function clearAttachment() {
+  state.attachment = null;
+  el.attachChip.classList.add('hidden');
+}
+
+async function sendMessage() {
+  const text = el.input.value.trim();
+  const attachment = state.attachment;
+  if (!text && !attachment) {
+    return;
+  }
+  if (!state.modelId) {
+    openModels();
+    setStatus('Download a model first');
+    return;
+  }
+
+  let content = text;
+  if (attachment) {
+    const truncNote = attachment.truncated
+      ? ` (showing first ${attachment.content.length} of ${attachment.totalChars} chars)`
+      : '';
+    const label = attachment.kind === 'url' ? 'Fetched URL' : 'Attached file';
+    const ask = text || (attachment.kind === 'url' ? 'Give me the full web test-case checklist for this target.' : 'Analyze this file.');
+    content = `${label}: ${attachment.name}${truncNote}\n\`\`\`\n${attachment.content}\n\`\`\`\n\n${ask}`;
+  }
+
+  const bubbleFile = attachment ? `${attachment.kind === 'url' ? '🌐' : '📎'} ${attachment.name}` : null;
+  const displayText = text || (attachment?.kind === 'url' ? 'Full web test-case checklist' : 'Analyze this file.');
+  el.input.value = '';
+  clearAttachment();
+  addUserBubble({ text: displayText, fileName: bubbleFile });
+  logEngage({ type: 'user', mode: state.modeId, text: displayText });
+  if (state.modeId === 'agent') {
+    await runAgentTurn(content);
+  } else {
+    await runTurn(content);
+  }
+}
+
+const MAX_AGENT_STEPS = 10;
+
+// Agent loop: model calls tools; run_on_kali needs approval, fetch_url/search_kb run read-only
+async function runAgentTurn(content) {
+  if (state.requestId) {
+    return;
+  }
+  state.history.push({ role: 'user', content });
+  const messages = trimHistory(state.history).slice();
+  setBusy(true);
+
+  try {
+    for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+      state.requestId = crypto.randomUUID();
+      // Live-stream this step's text into a fresh bubble
+      state.answer = '';
+      state.answerEl = addBubble('msg-assistant');
+      const { message, aborted } = await api.chatOnce({
+        requestId: state.requestId,
+        modelId: state.modelId,
+        modeId: state.modeId,
+        messages,
+      });
+      state.requestId = null;
+      renderAnswer();
+      if (aborted) {
+        if (!state.answer) {
+          state.answerEl.remove();
+        }
+        state.answerEl = null;
+        break;
+      }
+      messages.push(message);
+
+      if (message.content?.trim()) {
+        logEngage({ type: 'assistant', text: message.content });
+      } else {
+        state.answerEl.remove();   // pure tool-call step, no text
+      }
+      state.answerEl = null;
+
+      const calls = message.tool_calls || [];
+      if (!calls.length) {
+        state.history.push({ role: 'assistant', content: message.content || '(no answer)' });
+        break;
+      }
+
+      for (const call of calls) {
+        const result = await runToolCall(call);
+        messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          name: call.function?.name,
+          content: result,
+        });
+      }
+    }
+  } catch (err) {
+    const bubble = addBubble('msg-error');
+    bubble.textContent = cleanError(err);
+  } finally {
+    state.requestId = null;
+    setBusy(false);
+    setStatus('');
+    el.input.focus();
+  }
+}
+
+async function runToolCall(call) {
+  const name = call.function?.name;
+  let args = {};
+  try {
+    args = JSON.parse(call.function?.arguments || '{}');
+  } catch (err) {
+    return 'Invalid tool arguments';
+  }
+
+  if (name === 'run_on_kali') {
+    const command = (args.command || '').trim();
+    if (!command) {
+      return 'No command provided';
+    }
+    if (!state.sshReady) {
+      openSettings();
+      return 'Kali SSH is not configured; command not run.';
+    }
+    if (!window.confirm(`Agent wants to run on ${state.sshTarget}:\n\n${command}\n\n${args.purpose || ''}`)) {
+      return 'User DENIED this command. Suggest a safer alternative.';
+    }
+    setStatus(`Running: ${command}`);
+    const result = await api.runOnKali(command, args.expect);
+    const out = [result.stdout, result.stderr].filter(Boolean).join('\n').trim() || '(no output)';
+    renderCommandResult({ command, result, out });
+    logEngage({ type: 'command', command, target: result.target || state.sshTarget, code: result.code, output: out });
+    // Verification verdict guides the agent to proceed or fall back
+    const verdict = result.verdict ? `\nVERDICT: ${result.verdict.toUpperCase()} (${result.verdictReason}). If FAILED, try a fallback.` : '';
+    const privesc = result.privesc ? `\n${result.privesc}` : '';
+    return `exit ${result.code}\n${out.slice(0, 6000)}${verdict}${privesc}`;
+  }
+
+  if (name === 'msf_console') {
+    const command = (args.command || '').trim();
+    if (!command) {
+      return 'No command provided';
+    }
+    if (!window.confirm(`Agent wants to run in Metasploit:\n\n${command}\n\n${args.purpose || ''}`)) {
+      return 'User DENIED this Metasploit command. Suggest an alternative.';
+    }
+    setStatus(`msf: ${command}`);
+    const result = await api.msfExec(command);
+    renderCommandResult({ command: `msf> ${command}`, result: { ok: result.ok, code: result.ok ? 0 : 1, target: 'metasploit' }, out: result.output });
+    logEngage({ type: 'command', command: `msf> ${command}`, target: 'metasploit', code: result.ok ? 0 : 1, output: result.output });
+    return result.output.slice(0, 6000);
+  }
+
+  if (name === 'fetch_url') {
+    setStatus(`Fetching ${args.url}`);
+    try {
+      const page = await api.fetchUrl(args.url);
+      renderToolNote(`🌐 fetched ${page.name}`);
+      logEngage({ type: 'fetch', url: args.url });
+      return page.content.slice(0, 8000);
+    } catch (err) {
+      return `Fetch failed: ${cleanError(err)}`;
+    }
+  }
+
+  if (name === 'search_kb') {
+    const hits = await api.ragQuery(args.query || '');
+    renderToolNote(`📚 search_kb: ${args.query} → ${hits.length} hits`);
+    logEngage({ type: 'kb', query: args.query, count: hits.length });
+    if (!hits.length) {
+      return 'No results in the offline knowledge base.';
+    }
+    return hits.map((h) => `### ${h.title}\n${h.text}`).join('\n\n').slice(0, 6000);
+  }
+
+  return `Unknown tool: ${name}`;
+}
+
+function renderToolNote(text) {
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = text;
+  bubble.appendChild(head);
+  scrollToBottom();
+}
+
+// Pushes one user message, streams the model's reply, keeps history consistent
+async function runTurn(content) {
+  if (state.requestId) {
+    return;
+  }
+  state.history.push({ role: 'user', content });
+  state.requestId = crypto.randomUUID();
+  state.answer = '';
+  state.answerEl = addBubble('msg-assistant');
+  setBusy(true);
+
+  try {
+    await api.sendChat({
+      requestId: state.requestId,
+      modelId: state.modelId,
+      modeId: state.modeId,
+      messages: trimHistory(state.history),
+    });
+    renderAnswer();
+    if (state.answer) {
+      state.history.push({ role: 'assistant', content: state.answer });
+      logEngage({ type: 'assistant', text: state.answer });
+    } else {
+      state.answerEl.textContent = '(no answer)';
+    }
+  } catch (err) {
+    // Drop the failed turn so the user can retry it
+    state.history.pop();
+    state.answerEl.className = 'msg msg-error';
+    state.answerEl.textContent = cleanError(err);
+  } finally {
+    state.requestId = null;
+    state.answerEl = null;
+    setBusy(false);
+    setStatus('');
+    el.input.focus();
+  }
+}
+
+// ---------- Modes & model picker ----------
+
+function renderModes() {
+  el.modeList.innerHTML = '';
+  for (const mode of state.modes) {
+    const button = document.createElement('button');
+    button.className = `mode-btn${mode.id === state.modeId ? ' active' : ''}`;
+    button.textContent = mode.label;
+    button.title = mode.desc || '';
+    button.addEventListener('click', () => {
+      state.modeId = mode.id;
+      savePref('modeId', mode.id);
+      renderModes();
+    });
+    el.modeList.appendChild(button);
+  }
+  const activeMode = state.modes.find((mode) => mode.id === state.modeId);
+  el.modeTitle.textContent = activeMode?.label || '';
+  el.modeDesc.textContent = activeMode?.desc || '';
+}
+
+function renderModelSelect() {
+  const installed = state.models.filter((model) => model.installed);
+  if (!installed.some((model) => model.id === state.modelId)) {
+    state.modelId = installed[0]?.id || null;
+  }
+  el.modelSelect.innerHTML = '';
+  if (!installed.length) {
+    const option = document.createElement('option');
+    option.textContent = 'No model — download one';
+    el.modelSelect.appendChild(option);
+    el.modelSelect.disabled = true;
+    return;
+  }
+  el.modelSelect.disabled = false;
+  for (const model of installed) {
+    const option = document.createElement('option');
+    option.value = model.id;
+    option.textContent = model.name;
+    option.selected = model.id === state.modelId;
+    el.modelSelect.appendChild(option);
+  }
+}
+
+// ---------- Models modal ----------
+
+function renderModelCards() {
+  el.modelCards.innerHTML = '';
+  for (const model of state.models) {
+    const card = document.createElement('div');
+    card.className = `model-card${model.fitsRam && !model.installed ? ' recommended' : ''}`;
+    card.dataset.id = model.id;
+
+    const info = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'model-name';
+    name.textContent = model.name;
+    const badge = document.createElement('span');
+    if (model.installed) {
+      badge.className = 'badge badge-ok';
+      badge.textContent = 'Installed';
+    } else if (model.fitsRam) {
+      badge.className = 'badge badge-ok';
+      badge.textContent = 'Fits your RAM';
+    } else {
+      badge.className = 'badge badge-warn';
+      badge.textContent = `Needs ${model.minRamGb} GB RAM`;
+    }
+    name.appendChild(badge);
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    meta.textContent = `${model.bestFor} · ${model.sizeGb} GB · License: ${model.license}`;
+    const progressText = document.createElement('div');
+    progressText.className = 'model-meta progress-text';
+    info.append(name, meta, progressText);
+
+    const actions = document.createElement('div');
+    actions.className = 'model-actions';
+    if (model.installed) {
+      actions.append(
+        makeButton({ label: 'Use', className: 'btn btn-primary', onClick: () => useModel(model.id) }),
+        makeButton({ label: 'Delete', className: 'btn btn-danger', onClick: () => removeModel(model.id) }),
+      );
+    } else if (model.downloading) {
+      actions.append(makeButton({ label: 'Cancel', className: 'btn btn-danger', onClick: () => api.cancelDownload(model.id) }));
+    } else {
+      actions.append(makeButton({ label: 'Download', className: 'btn', onClick: () => downloadModel(model.id) }));
+    }
+
+    card.append(info, actions);
+    if (model.downloading) {
+      const progress = document.createElement('div');
+      progress.className = 'progress';
+      progress.innerHTML = '<div class="progress-bar"></div>';
+      card.appendChild(progress);
+    }
+    el.modelCards.appendChild(card);
+  }
+}
+
+function makeButton({ label, className, onClick }) {
+  const button = document.createElement('button');
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+async function refreshModels() {
+  state.models = await api.listModels();
+  renderModelSelect();
+  renderModelCards();
+}
+
+function openModels() {
+  el.modelsModal.classList.remove('hidden');
+  refreshModels();
+}
+
+function useModel(modelId) {
+  state.modelId = modelId;
+  savePref('modelId', modelId);
+  renderModelSelect();
+  el.modelsModal.classList.add('hidden');
+}
+
+async function downloadModel(modelId) {
+  const downloadPromise = api.downloadModel(modelId);
+  await refreshModels();
+  try {
+    await downloadPromise;
+    if (!state.modelId) {
+      state.modelId = modelId;
+      savePref('modelId', modelId);
+    }
+  } catch (err) {
+    const message = cleanError(err);
+    if (!/abort/i.test(message)) {
+      setStatus(`Download failed: ${message}`);
+    }
+  }
+  await refreshModels();
+}
+
+async function removeModel(modelId) {
+  await api.removeModel(modelId);
+  await refreshModels();
+}
+
+// ---------- Events ----------
+
+api.onModelProgress(({ modelId, doneBytes, totalBytes }) => {
+  const card = el.modelCards.querySelector(`[data-id="${CSS.escape(modelId)}"]`);
+  const percent = totalBytes ? Math.round((doneBytes / totalBytes) * 100) : 0;
+  const bar = card?.querySelector('.progress-bar');
+  const text = card?.querySelector('.progress-text');
+  if (bar) {
+    bar.style.width = `${percent}%`;
+  }
+  if (text) {
+    text.textContent = `${formatBytes(doneBytes)} / ${formatBytes(totalBytes)} (${percent}%) — resumes if interrupted`;
+  }
+});
+
+api.onEngineProgress(({ doneBytes, totalBytes }) => {
+  const message = `Downloading engine ${formatBytes(doneBytes)} / ${formatBytes(totalBytes)}`;
+  setStatus(message);
+  el.engineProgress.textContent = message;
+  el.engineProgress.classList.toggle('hidden', doneBytes >= totalBytes);
+});
+
+api.onChatStatus(({ requestId, status }) => {
+  if (requestId === state.requestId) {
+    setStatus(status);
+  }
+});
+
+api.onChatToken(({ requestId, token }) => {
+  if (requestId === state.requestId) {
+    if (!state.answer) {
+      setStatus('Answering…');
+    }
+    state.answer += token;
+    queueAnswerRender();
+  }
+});
+
+el.sendBtn.addEventListener('click', sendMessage);
+el.stopBtn.addEventListener('click', () => api.stopChat(state.requestId));
+
+el.input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendMessage();
+  }
+});
+
+el.attachBtn.addEventListener('click', async () => {
+  try {
+    const file = await api.openFile();
+    if (!file) {
+      return;
+    }
+    state.attachment = { ...file, kind: 'file' };
+    showAttachChip('📎', file);
+  } catch (err) {
+    setStatus(`Could not read file: ${cleanError(err)}`);
+  }
+});
+
+el.shotBtn.addEventListener('click', async () => {
+  const url = el.input.value.trim().split(/\s+/)[0];
+  if (!/^https?:\/\//i.test(url)) {
+    setStatus('Type a http(s):// URL in the box, then click 📷');
+    return;
+  }
+  el.shotBtn.disabled = true;
+  setStatus(`Screenshotting ${url}…`);
+  const result = await api.captureScreenshot(url);
+  el.shotBtn.disabled = false;
+  if (!result.ok) {
+    setStatus(`Screenshot failed: ${(result.error || '').slice(0, 60)}`);
+    return;
+  }
+  el.input.value = '';
+  setStatus(`Saved: ${result.path}`);
+  const bubble = addBubble('msg-assistant');
+  const cap = document.createElement('div');
+  cap.className = 'msg-file';
+  cap.textContent = `📷 ${result.host}`;
+  const img = document.createElement('img');
+  img.src = result.dataUrl;
+  img.style.maxWidth = '100%';
+  img.style.borderRadius = '6px';
+  bubble.append(cap, img);
+  logEngage({ type: 'assistant', text: `Screenshot of ${result.host} saved to ${result.path}` });
+  scrollToBottom();
+});
+
+el.pivotBtn.addEventListener('click', async () => {
+  const tool = (window.prompt('Pivot tool: chisel / ligolo / ssh', 'chisel') || 'chisel').trim();
+  const lhost = window.prompt('Your LHOST (Kali IP):', state.sshTarget.split('@')[1] || '');
+  if (!lhost) {
+    return;
+  }
+  const lport = window.prompt('Listener port:', '8000') || '8000';
+  const targetNet = window.prompt('Target internal subnet (for ligolo route):', '172.16.0.0/24') || '';
+  const r = await api.genPivot(tool, lhost.trim(), lport.trim(), targetNet.trim());
+  const md = `# Pivot via ${tool}\n## Listener (on Kali)\n\`\`\`\n${r.listener}\n\`\`\`\n## Agent (on the pivot host)\n\`\`\`\n${r.agent}\n\`\`\`\n## Steps\n${(r.steps || []).map((s) => `- ${s}`).join('\n')}`;
+  const bubble = addBubble('msg-assistant');
+  bubble.innerHTML = renderMarkdown(md);
+  scrollToBottom();
+});
+
+el.diffBtn.addEventListener('click', async () => {
+  const result = await api.diffScans();
+  if (!result.ok) {
+    setStatus(result.error || 'Diff cancelled');
+    return;
+  }
+  const bubble = addBubble('msg-cmd');
+  const pre = document.createElement('pre');
+  pre.className = 'cmd-out';
+  pre.textContent = result.text;
+  bubble.appendChild(pre);
+  scrollToBottom();
+});
+
+api.onScheduleResult?.((r) => {
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `⏰ Re-scan ${r.target} (run ${r.run || '?'}) — ${r.changed ? 'CHANGES DETECTED' : 'no change'}`;
+  const pre = document.createElement('pre');
+  pre.className = 'cmd-out';
+  pre.textContent = r.text || '';
+  bubble.append(head, pre);
+  scrollToBottom();
+});
+
+el.scheduleBtn.addEventListener('click', async () => {
+  const status = await api.scheduleStatus();
+  if (status.running) {
+    await api.scheduleStop();
+    setStatus(`Stopped scheduled re-scan of ${status.target}`);
+    return;
+  }
+  if (!state.sshReady) {
+    openSettings();
+    return;
+  }
+  const target = window.prompt('Schedule periodic re-scan — target IP/host:', '');
+  if (!target || !target.trim()) {
+    return;
+  }
+  const mins = window.prompt('Interval in minutes:', '15') || '15';
+  const r = await api.scheduleStart(target.trim(), Number(mins));
+  setStatus(`Scheduled nmap re-scan of ${r.target} every ${mins} min — changes will alert here`);
+});
+
+el.projectsBtn.addEventListener('click', async () => {
+  const data = await api.listProjects();
+  const names = data.projects.map((p) => `${p.slug === data.active ? '● ' : '  '}${p.name} (${p.slug})`).join('\n');
+  const choice = window.prompt(
+    `Projects (● = active):\n${names || '(none yet)'}\n\n`
+    + 'Type a NEW project name to create it, or an existing slug to switch, or blank to cancel:',
+    '',
+  );
+  if (!choice || !choice.trim()) {
+    return;
+  }
+  const slug = choice.trim();
+  const existing = data.projects.find((p) => p.slug === slug);
+  if (existing) {
+    await api.switchProject(slug);
+    setStatus(`Switched to project ${slug} — its loot/lessons/RAG are now active`);
+  } else {
+    const entry = await api.createProject(choice.trim());
+    setStatus(`Created + switched to project ${entry.slug}`);
+  }
+  state.history = [];
+  state.engagement = [];
+});
+
+el.urlBtn.addEventListener('click', async () => {
+  const url = el.input.value.trim().split(/\s+/)[0];
+  if (!/^https?:\/\//i.test(url)) {
+    setStatus('Type a http(s):// URL in the box, then click 🌐');
+    return;
+  }
+  el.urlBtn.disabled = true;
+  setStatus(`Fetching ${url}…`);
+  try {
+    const page = await api.fetchUrl(url);
+    state.attachment = { ...page, kind: 'url' };
+    showAttachChip('🌐', page);
+    el.input.value = '';
+    setStatus('');
+  } catch (err) {
+    setStatus(`Fetch failed: ${cleanError(err)}`);
+  } finally {
+    el.urlBtn.disabled = false;
+  }
+});
+
+function showAttachChip(icon, item) {
+  el.attachName.textContent = item.truncated
+    ? `${icon} ${item.name} (first ${item.content.length} of ${item.totalChars} chars)`
+    : `${icon} ${item.name}`;
+  el.attachChip.classList.remove('hidden');
+}
+
+el.attachClear.addEventListener('click', clearAttachment);
+
+// ---------- Kali SSH settings ----------
+
+async function loadSshSettings() {
+  const settings = await api.getSettings();
+  const ssh = settings.ssh || {};
+  el.sshHost.value = ssh.host || '';
+  el.sshPort.value = ssh.port || 22;
+  el.sshUser.value = ssh.user || 'kali';
+  el.sshKey.value = ssh.identityFile || '';
+  el.scopeBox.value = (settings.scope || []).join('\n');
+  const msf = settings.msf || {};
+  el.msfHost.value = msf.host || '';
+  el.msfPort.value = msf.port || 55553;
+  el.msfUser.value = msf.user || 'msf';
+  el.msfPass.value = msf.pass || '';
+  el.msfSsl.checked = msf.ssl !== false;
+  state.sshReady = Boolean(ssh.host && ssh.user);
+  state.sshTarget = state.sshReady ? `${ssh.user}@${ssh.host}` : '';
+}
+
+function openSettings() {
+  el.sshTestResult.textContent = '';
+  el.settingsModal.classList.remove('hidden');
+}
+
+el.settingsBtn.addEventListener('click', openSettings);
+
+api.onRagProgress(({ name, doneBytes, totalBytes }) => {
+  const pct = totalBytes ? Math.round((doneBytes / totalBytes) * 100) : 0;
+  if (name === 'embedding chunks') {
+    setStatus(`Embedding chunks: ${doneBytes} / ${totalBytes} (${pct}%)`);
+  } else {
+    setStatus(`Downloading ${name}: ${formatBytes(doneBytes)} / ${formatBytes(totalBytes)} (${pct}%)`);
+  }
+});
+
+el.ragBtn.addEventListener('click', async () => {
+  const download = window.confirm('OK = download HackTricks + exploit-db now (large, can be a few hundred MB).\n'
+    + 'Cancel = pick a local folder you already have (HackTricks .md and/or files_exploits.csv).');
+  if (download) {
+    setStatus('Starting download…');
+    const result = await api.ragDownload();
+    setStatus(result.ok ? `RAG ready: ${result.chunks} chunks indexed` : `Download failed: ${(result.error || '').slice(0, 80)}`);
+    return;
+  }
+  setStatus('Pick the HackTricks / exploit-db folder…');
+  const result = await api.ragIngest();
+  if (result?.canceled) {
+    setStatus('');
+    return;
+  }
+  setStatus(`RAG ready: ${result.chunks} chunks indexed`);
+});
+
+// Escapes a value for a Markdown table cell
+function mdCell(text) {
+  return String(text || '').replace(/\n/g, ' ').replace(/\|/g, '\\|').slice(0, 200);
+}
+
+function buildReportMarkdown() {
+  const now = new Date();
+  const commands = state.engagement.filter((e) => e.type === 'command');
+  const lines = [];
+  lines.push('# SecAssist Engagement Report');
+  lines.push('');
+  lines.push(`- **Date:** ${now.toLocaleString()}`);
+  lines.push(`- **Kali target:** ${state.sshTarget || 'n/a'}`);
+  lines.push(`- **Commands run:** ${commands.length}`);
+  lines.push('');
+  lines.push('> Authorized testing only. This report records actions taken by the operator through SecAssist.');
+  lines.push('');
+
+  if (commands.length) {
+    lines.push('## Commands executed on Kali');
+    lines.push('');
+    lines.push('| # | Target | Exit | Command |');
+    lines.push('|---|---|---|---|');
+    commands.forEach((c, i) => {
+      lines.push(`| ${i + 1} | ${mdCell(c.target)} | ${c.code} | \`${mdCell(c.command)}\` |`);
+    });
+    lines.push('');
+  }
+
+  lines.push('## Full transcript');
+  lines.push('');
+  for (const e of state.engagement) {
+    if (e.type === 'user') {
+      lines.push(`### 👤 Operator\n${e.text}\n`);
+    } else if (e.type === 'assistant') {
+      lines.push(`### 🤖 SecAssist\n${e.text}\n`);
+    } else if (e.type === 'command') {
+      lines.push(`### 💻 Command on ${e.target} (exit ${e.code})\n\`\`\`\n${e.command}\n\n${(e.output || '').slice(0, 4000)}\n\`\`\`\n`);
+    } else if (e.type === 'fetch') {
+      lines.push(`### 🌐 Fetched ${e.url}\n`);
+    } else if (e.type === 'kb') {
+      lines.push(`### 📚 KB search: ${e.query} (${e.count} hits)\n`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function reportHtml(markdown) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Reuse the chat markdown renderer for a styled, printable page
+  const body = renderMarkdown(markdown);
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    body { font-family: system-ui, sans-serif; color: #111; margin: 32px; line-height: 1.5; }
+    h1 { border-bottom: 2px solid #3ddc97; padding-bottom: 6px; }
+    h3 { margin-top: 18px; color: #0a7; }
+    pre { background: #f4f6f8; border: 1px solid #ddd; padding: 10px; overflow-x: auto; white-space: pre-wrap; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 6px; text-align: left; font-size: 13px; }
+    .copy-btn, .run-btn { display: none; }
+  </style></head><body>${body}<!--${esc('')}--></body></html>`;
+}
+
+el.reportBtn.addEventListener('click', async () => {
+  if (!state.engagement.length) {
+    setStatus('Nothing to report yet — run something first');
+    return;
+  }
+  const markdown = buildReportMarkdown();
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const result = await api.saveReport({
+    markdown,
+    html: reportHtml(markdown),
+    defaultName: `secassist-report-${stamp}.md`,
+  });
+  if (result?.canceled) {
+    return;
+  }
+  setStatus(`Report saved: ${result.mdPath}${result.pdfPath ? ' + PDF' : ''}`);
+});
+
+el.importScanBtn.addEventListener('click', async () => {
+  const scan = await api.importScan();
+  if (!scan) {
+    return;
+  }
+  // Feed the parsed scan as an attachment for the next question (planner/agent uses it)
+  state.attachment = { name: scan.name, content: scan.text, kind: 'file', truncated: false };
+  showAttachChip('📄', { name: `${scan.name} (${scan.kind})`, truncated: false });
+  setStatus(`Imported ${scan.kind} scan — ask a question or switch to Attack Planner`);
+});
+
+el.reconBtn.addEventListener('click', async () => {
+  const target = el.input.value.trim().split(/\s+/)[0];
+  if (!target) {
+    setStatus('Type a target IP/host in the box, then click Recon chain');
+    return;
+  }
+  if (!state.sshReady) {
+    openSettings();
+    return;
+  }
+  if (!window.confirm(`Run an automated recon chain against ${target}?\nEach command still needs your approval.`)) {
+    return;
+  }
+  el.input.value = '';
+  logEngage({ type: 'user', text: `Recon chain: ${target}` });
+  await runReconChain(target);
+});
+
+// Deterministic recon: nmap first, then web/ftp/smb steps based on what nmap found
+async function runReconChain(target) {
+  if (state.requestId) {
+    return;
+  }
+  setBusy(true);
+  try {
+    const first = await api.reconFirst(target);
+    if (!window.confirm(`Run on ${state.sshTarget}:\n\n${first}`)) {
+      return;
+    }
+    const { out: nmapOut } = await execKaliCommand(first);
+
+    const steps = await api.reconNext(target, nmapOut);
+    renderToolNote(`Recon plan: ${steps.length} follow-up step(s) based on open services`);
+    for (const step of steps) {
+      if (!window.confirm(`Run on ${state.sshTarget}:\n\n${step}`)) {
+        continue;
+      }
+      await execKaliCommand(step);
+    }
+
+    // One summary turn with the model over everything gathered
+    await runTurn('Summarize the recon findings from the commands above: open services, likely entry points, '
+      + 'and the top 3 next moves. Keep it short.');
+  } catch (err) {
+    const bubble = addBubble('msg-error');
+    bubble.textContent = cleanError(err);
+  } finally {
+    setBusy(false);
+    setStatus('');
+  }
+}
+
+el.lootBtn.addEventListener('click', async () => {
+  const loot = await api.listLoot();
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `Loot — ${loot.length} captured (creds/hashes/tokens). Hashes get a Crack button.`;
+  bubble.appendChild(head);
+  if (!loot.length) {
+    const pre = document.createElement('pre');
+    pre.className = 'cmd-out';
+    pre.textContent = 'No loot yet. Creds/hashes/tokens from command output are auto-collected.';
+    bubble.appendChild(pre);
+  }
+  for (const item of loot) {
+    const row = document.createElement('div');
+    row.className = 'cmd-out';
+    row.style.display = 'flex';
+    row.style.justifyContent = 'space-between';
+    row.style.gap = '8px';
+    const label = document.createElement('span');
+    label.textContent = `[${item.type}] ${item.value}${item.note ? `  (${item.note})` : ''}`;
+    row.appendChild(label);
+    if (item.type === 'hash') {
+      row.appendChild(makeButton({
+        label: 'Crack',
+        className: 'btn run-btn',
+        onClick: async (ev) => {
+          if (!state.sshReady) {
+            openSettings();
+            return;
+          }
+          const value = item.value.includes(':') ? item.value.split(':').pop() : item.value;
+          if (!window.confirm(`Run hashcat on Kali for this hash?\n${value}`)) {
+            return;
+          }
+          ev.target.textContent = 'cracking…';
+          const res = await api.crackHash(value);
+          ev.target.textContent = 'Crack';
+          const out = res.cracked?.length
+            ? `CRACKED (${res.type}): ${res.cracked.map((c) => c.plain).join(', ')}`
+            : `${res.type}: ${(res.output || 'not cracked').slice(0, 120)}`;
+          renderToolNote(`🔓 ${out}`);
+        },
+      }));
+    }
+    bubble.appendChild(row);
+  }
+  scrollToBottom();
+});
+
+el.revshellBtn.addEventListener('click', async () => {
+  const lhost = window.prompt('Reverse shell — your LHOST (Kali IP):', state.sshTarget.split('@')[1] || '');
+  if (!lhost) {
+    return;
+  }
+  const lport = window.prompt('LPORT:', '4444') || '4444';
+  const result = await api.genRevShell(lhost.trim(), lport.trim(), 'all');
+  const lines = ['# Reverse shell payloads (fire on the authorized target)'];
+  for (const [name, payload] of Object.entries(result.payloads)) {
+    lines.push(`\n## ${name}\n\`\`\`\n${payload}\n\`\`\``);
+  }
+  lines.push('\n# Listener — run ONE on your Kali (ideally in tmux)');
+  result.listeners.forEach((l) => lines.push(`\`\`\`\n${l}\n\`\`\``));
+  lines.push('\n# TTY upgrade after catching the shell');
+  lines.push('```\n' + result.ttyUpgrade.join('\n') + '\n```');
+  const bubble = addBubble('msg-assistant');
+  bubble.innerHTML = renderMarkdown(lines.join('\n'));
+  scrollToBottom();
+});
+
+el.rulesBtn.addEventListener('click', async () => {
+  // Build detection rules from captured loot (hashes/tokens/creds as IOCs)
+  const loot = await api.listLoot();
+  const strings = loot.map((l) => l.value).filter(Boolean).slice(0, 20);
+  if (!strings.length) {
+    setStatus('No IOCs yet — capture loot or add indicators first');
+    return;
+  }
+  const rules = await api.genRules(strings, 'secassist_engagement');
+  const bubble = addBubble('msg-assistant');
+  bubble.innerHTML = renderMarkdown(`# Detection rules from captured IOCs\n## YARA\n\`\`\`\n${rules.yara}\n\`\`\`\n## Sigma\n\`\`\`\n${rules.sigma}\n\`\`\``);
+  scrollToBottom();
+});
+
+el.auditBtn.addEventListener('click', async () => {
+  const entries = await api.listAudit();
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `Audit log — ${entries.length} entries (newest first)`;
+  const pre = document.createElement('pre');
+  pre.className = 'cmd-out';
+  pre.textContent = entries.length
+    ? entries.map((e) => `${e.at?.slice(0, 19)}  [${e.event}]  ${e.target || ''}  ${e.command || ''}${e.event === 'blocked' ? `  (${e.reason})` : e.code !== undefined ? `  exit ${e.code}` : ''}`).join('\n')
+    : 'No commands run yet.';
+  bubble.append(head, pre);
+  scrollToBottom();
+});
+
+el.embedBtn.addEventListener('click', async () => {
+  const rag = await api.ragStatus();
+  if (!rag.ready) {
+    setStatus('Build the text index first (RAG knowledge)');
+    return;
+  }
+  if (!window.confirm('Build semantic embeddings for the knowledge base? Downloads a small (~35 MB) embedding model, '
+    + 'then processes every chunk on CPU — can take a while for large corpora.')) {
+    return;
+  }
+  setStatus('Building embeddings…');
+  const result = await api.ragBuildEmbeddings();
+  setStatus(result.ok ? `Embeddings ready: ${result.vectors} vectors (search is now hybrid)` : `Failed: ${(result.error || '').slice(0, 80)}`);
+});
+
+el.storageBtn.addEventListener('click', async () => {
+  const result = await api.pickDataDir();
+  if (result?.canceled) {
+    return;
+  }
+  setStatus(`Data now stored at ${result.dataDir} (restart to use existing downloads there)`);
+});
+el.closeSettingsBtn.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
+
+el.saveSettingsBtn.addEventListener('click', async () => {
+  await api.saveSettings({
+    ssh: {
+      host: el.sshHost.value.trim(),
+      port: Number(el.sshPort.value) || 22,
+      user: el.sshUser.value.trim() || 'kali',
+      identityFile: el.sshKey.value.trim(),
+    },
+    scope: el.scopeBox.value.split('\n').map((s) => s.trim()).filter(Boolean),
+    msf: {
+      host: el.msfHost.value.trim(),
+      port: Number(el.msfPort.value) || 55553,
+      user: el.msfUser.value.trim() || 'msf',
+      pass: el.msfPass.value,
+      ssl: el.msfSsl.checked,
+    },
+  });
+  await loadSshSettings();
+  el.sshTestResult.textContent = 'Saved';
+});
+
+el.testSettingsBtn.addEventListener('click', async () => {
+  await el.saveSettingsBtn.click();
+  el.sshTestResult.textContent = 'Testing…';
+  const result = await api.runOnKali('echo secassist-ok && uname -a');
+  if (!result.ok) {
+    el.sshTestResult.textContent = `Failed: ${(result.stderr || '').trim().slice(0, 80)}`;
+    return;
+  }
+  el.sshTestResult.textContent = 'Connected — scanning installed tools…';
+  const tools = await api.detectKaliTools();
+  el.sshTestResult.textContent = tools.ok
+    ? `OK — ${tools.installed.length} tools installed (${tools.missing.length} missing)`
+    : `Connected, tool scan failed: ${(tools.error || '').slice(0, 50)}`;
+});
+
+el.testMsfBtn.addEventListener('click', async () => {
+  await el.saveSettingsBtn.click();
+  el.msfTestResult.textContent = 'Testing…';
+  const result = await api.msfTest();
+  el.msfTestResult.textContent = result.ok
+    ? `OK: Metasploit ${result.version || ''}`
+    : `Failed: ${(result.error || '').slice(0, 80)}`;
+});
+
+el.modelSelect.addEventListener('change', () => useModel(el.modelSelect.value));
+el.manageModelsBtn.addEventListener('click', openModels);
+el.closeModelsBtn.addEventListener('click', () => el.modelsModal.classList.add('hidden'));
+
+el.newChatBtn.addEventListener('click', () => {
+  state.history = [];
+  state.engagement = [];
+  el.messages.querySelectorAll('.msg').forEach((node) => node.remove());
+  el.emptyState.classList.remove('hidden');
+});
+
+el.messages.addEventListener('click', (event) => {
+  const copyBtn = event.target.closest('.copy-btn');
+  if (copyBtn) {
+    const code = copyBtn.closest('.code-block')?.querySelector('code')?.textContent || '';
+    navigator.clipboard.writeText(code).then(() => {
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy';
+      }, 1200);
+    });
+    return;
+  }
+  const runBtn = event.target.closest('.run-btn');
+  if (runBtn) {
+    const code = runBtn.closest('.code-block')?.querySelector('code')?.textContent || '';
+    runOnKali(code.trim(), runBtn);
+  }
+});
+
+// Per-command approval: the user clicks Run, confirms the exact command, then output goes back to the model
+async function runOnKali(command, runBtn) {
+  if (!command || state.requestId) {
+    return;
+  }
+  if (!state.sshReady) {
+    setStatus('Set up Kali SSH in Settings first');
+    openSettings();
+    return;
+  }
+  const confirmed = window.confirm(`Run on ${state.sshTarget}:\n\n${command}`);
+  if (!confirmed) {
+    return;
+  }
+  runBtn.disabled = true;
+  runBtn.textContent = 'running…';
+  const { out, result } = await execKaliCommand(command);
+  runBtn.disabled = false;
+  runBtn.textContent = '▶ Run on Kali';
+
+  // Feed the output back so the model can decide the next step
+  const verdict = result.verdict ? `Verdict: ${result.verdict.toUpperCase()} (${result.verdictReason}).\n` : '';
+  const feedback = `I ran this on the authorized Kali host (${result.target || state.sshTarget}):\n`
+    + `\`\`\`\n${command}\n\`\`\`\nExit code: ${result.code}\n${verdict}Output:\n\`\`\`\n${out.slice(0, 8000)}\n\`\`\`\n`
+    + 'If it FAILED, give the best fallback; otherwise the next step.';
+  await runTurn(feedback);
+}
+
+// Runs a command on Kali, renders + logs it, returns output (no model turn)
+async function execKaliCommand(command) {
+  setStatus(`Running: ${command}`);
+  const result = await api.runOnKali(command);
+  const out = [result.stdout, result.stderr].filter(Boolean).join('\n').trim() || '(no output)';
+  renderCommandResult({ command, result, out });
+  logEngage({ type: 'command', command, target: result.target || state.sshTarget, code: result.code, output: out });
+  if (result.privesc) {
+    renderToolNote(`⬆ ${result.privesc.split('\n')[0]} — ${result.privesc.split('\n').length - 1} finding(s)`);
+  }
+  setStatus('');
+  return { out, result };
+}
+
+function renderCommandResult({ command, result, out }) {
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `$ ${command}  —  ${result.ok ? 'exit 0' : `exit ${result.code}`} on ${result.target || state.sshTarget}`;
+  const pre = document.createElement('pre');
+  pre.className = 'cmd-out';
+  pre.textContent = out.slice(0, 6000);
+  bubble.append(head, pre);
+  scrollToBottom();
+}
+
+// ---------- Boot ----------
+
+// Non-blocking: scan Kali tools on open and refresh the sysinfo line
+async function autoDetectKaliTools(info) {
+  setStatus('Connecting to Kali, scanning tools…');
+  try {
+    const tools = await api.detectKaliTools();
+    if (tools.ok) {
+      el.sysInfo.textContent = `${info.platform}/${info.arch} · ${info.ramGb} GB RAM · ${info.cpuCount} threads\n`
+        + `Kali ${state.sshTarget}: ${tools.installed.length} tools installed`;
+      setStatus(`Kali connected — ${tools.installed.length} tools ready`);
+    } else {
+      setStatus('Kali not reachable — check SSH settings');
+    }
+  } catch (err) {
+    setStatus('');
+  }
+}
+
+async function init() {
+  const info = await api.systemInfo();
+  state.modes = info.modes;
+  state.modeId = loadPref('modeId') || 'chat';
+  state.modelId = loadPref('modelId');
+  el.sysInfo.textContent = `${info.platform}/${info.arch} · ${info.ramGb} GB RAM · ${info.cpuCount} threads`;
+  renderModes();
+  await loadSshSettings();
+  try {
+    const dataInfo = await api.dataInfo();
+    const rag = await api.ragStatus();
+    const tools = await api.kaliToolsStatus();
+    el.sysInfo.textContent = `${info.platform}/${info.arch} · ${info.ramGb} GB RAM · ${info.cpuCount} threads\n`
+      + `data: ${dataInfo.dataDir}\n`
+      + `RAG: ${rag.ready ? `${rag.chunks} chunks` : 'empty (add HackTricks/exploit-db)'}\n`
+      + `Kali tools: ${tools?.installed?.length ? `${tools.installed.length} installed` : 'not scanned (Test SSH)'}`;
+    // Auto-connect: if Kali SSH is set up, detect tools in the background on open
+    if (state.sshReady) {
+      autoDetectKaliTools(info);
+    }
+  } catch (err) {
+    // Keep the basic sysinfo already set
+  }
+  await refreshModels();
+  if (!state.models.some((model) => model.installed)) {
+    openModels();
+  }
+}
+
+init();

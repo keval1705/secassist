@@ -1761,6 +1761,8 @@ async function autoDetectKaliTools(info) {
 }
 
 async function init() {
+  // Immediate feedback that the window (re)loaded — shows on every launch/Ctrl+R
+  toast(`SecAssist loaded ✓ · ${new Date().toLocaleTimeString()}`, 'ok');
   const info = await api.systemInfo();
   state.modes = info.modes;
   state.modeId = loadPref('modeId') || 'chat';

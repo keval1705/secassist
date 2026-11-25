@@ -464,3 +464,27 @@ textarea:focus, .model-select:focus { outline: 1px solid var(--accent); }
 .asset-host-ports { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .asset-host-product { color: var(--muted); font-size: 12px; }
 .asset-more { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+/* ===== Chunk 3/4: threat intel + topology ===== */
+
+/* Threat intel */
+.ti-input, .ti-mitre-search { width: 100%; padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; margin-bottom: 8px; outline: none; }
+.ti-input:focus, .ti-mitre-search:focus { border-color: var(--accent); }
+.ti-result { padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 13px; margin: 8px 0; }
+.ti-mitre-list { max-height: 50vh; overflow-y: auto; }
+.ti-tactic { margin-bottom: 12px; }
+.ti-tactic > h3 { font-size: 13px; color: var(--accent); margin: 0 0 4px; }
+.ti-tech { display: flex; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 13px; text-decoration: none; color: var(--text); }
+.ti-tech:hover { background: var(--panel-2); }
+.ti-tech-id { color: var(--muted); font-family: var(--mono); min-width: 72px; }
+
+/* Topology */
+.topo-svg { width: 100%; height: auto; max-height: 70vh; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; margin-top: 8px; }
+.topo-center { fill: var(--accent); stroke: var(--accent); }
+.topo-node { fill: var(--panel-2); stroke: var(--ok); stroke-width: 2; }
+.topo-node-vuln { fill: var(--panel-2); stroke: var(--danger); stroke-width: 3; }
+.topo-edge { stroke: var(--border); stroke-width: 1.5; }
+.topo-host { fill: var(--text); font-size: 12px; text-anchor: middle; font-family: var(--mono); }
+.topo-ports { fill: var(--muted); font-size: 11px; text-anchor: middle; font-family: var(--mono); }
+.topo-center + text, text.topo-center-label { fill: var(--accent-ink); font-size: 12px; text-anchor: middle; }
+.topo-legend { display: flex; gap: 16px; margin-top: 10px; color: var(--muted); font-size: 12px; }

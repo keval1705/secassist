@@ -20,6 +20,7 @@ const state = {
   lastFile: null,
   view: 'chat',
   kaliHealth: null,
+  mitre: null,
 };
 
 // Records each step so the report can be rebuilt later
@@ -48,10 +49,14 @@ const el = {
   dashboardBtn: document.getElementById('dashboardBtn'),
   consoleBtn: document.getElementById('consoleBtn'),
   assetsBtn: document.getElementById('assetsBtn'),
+  topoBtn: document.getElementById('topoBtn'),
+  threatBtn: document.getElementById('threatBtn'),
   paletteBtn: document.getElementById('paletteBtn'),
   dashboardView: document.getElementById('dashboardView'),
   execView: document.getElementById('execView'),
   assetView: document.getElementById('assetView'),
+  topoView: document.getElementById('topoView'),
+  threatView: document.getElementById('threatView'),
   messagesView: document.getElementById('messages'),
   kaliBadge: document.getElementById('kaliBadge'),
   kaliBadgeText: document.getElementById('kaliBadgeText'),
@@ -1226,8 +1231,44 @@ function switchView(name) {
   el.dashboardView.classList.toggle('view-active', name === 'dashboard');
   el.execView.classList.toggle('view-active', name === 'exec');
   el.assetView.classList.toggle('view-active', name === 'assets');
+  el.topoView.classList.toggle('view-active', name === 'topology');
+  el.threatView.classList.toggle('view-active', name === 'threat');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Network topology from real scan inventory
+async function openTopology() {
+  switchView('topology');
+  const { inventory } = await api.getAssets();
+  window.Topology.render({
+    container: el.topoView,
+    inventory,
+    onSelectHost: (host) => toast(`${host.host} — ${host.ports?.length || 0} open port(s)`, 'info'),
+  });
+}
+
+// Threat-intel workspace: offline MITRE reference + indicator triage (no fake reputation)
+async function openThreatIntel() {
+  switchView('threat');
+  if (!state.mitre) {
+    state.mitre = await api.getMitre();
+  }
+  window.ThreatIntel.render({
+    container: el.threatView,
+    techniques: state.mitre || [],
+    onSearchKb: async (query) => {
+      switchView('chat');
+      renderToolNote(`Knowledge-base search: ${query}`);
+      const r = await api.ragQuery(query);
+      const bubble = addBubble('msg-cmd');
+      const pre = document.createElement('pre');
+      pre.className = 'cmd-out';
+      pre.textContent = r?.results?.length ? r.results.map((x) => x.text || x).join('\n\n---\n\n').slice(0, 4000) : 'No local knowledge base loaded (add HackTricks/exploit-db in RAG data).';
+      bubble.appendChild(pre);
+      scrollToBottom();
+    },
+  });
 }
 
 // Attack-surface inventory built from executed jobs
@@ -1308,6 +1349,8 @@ async function openConsole() {
 el.dashboardBtn.addEventListener('click', openDashboard);
 el.consoleBtn.addEventListener('click', openConsole);
 el.assetsBtn.addEventListener('click', openAssets);
+el.topoBtn.addEventListener('click', openTopology);
+el.threatBtn.addEventListener('click', openThreatIntel);
 el.jobsBtn.addEventListener('click', openConsole);
 
 // Command palette (Ctrl+K) — actions are rebuilt fresh each open
@@ -1316,6 +1359,8 @@ function paletteItems() {
     { id: 'view-dashboard', label: 'Go to Dashboard', hint: 'View', run: openDashboard },
     { id: 'view-console', label: 'Open Execution Console', hint: 'View', run: openConsole },
     { id: 'view-assets', label: 'Open Attack Surface', hint: 'View', run: openAssets },
+    { id: 'view-topo', label: 'Open Network Topology', hint: 'View', run: openTopology },
+    { id: 'view-threat', label: 'Open Threat Intelligence', hint: 'View', run: openThreatIntel },
     { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
     { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
     { id: 'act-models', label: 'Manage models', hint: 'Action', run: openModels },

@@ -204,6 +204,9 @@ const jobs = require('./jobs');
 ipcMain.handle('jobs:list', (event, { limit } = {}) => jobs.listJobs(limit || 100));
 ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
 
+// Offline MITRE ATT&CK technique reference
+ipcMain.handle('mitre:list', () => require('./mitre').TECHNIQUES);
+
 // Attack-surface inventory aggregated from executed jobs (no external data)
 ipcMain.handle('assets:get', () => {
   const assets = require('./assets');

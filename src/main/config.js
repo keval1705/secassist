@@ -25,16 +25,18 @@ const MODELS = [
     sizeGb: 4.7,
     minRamGb: 8,
     license: 'Custom (check model card)',
+    toolCapable: false,   // strong analysis, but does not emit tool calls
   },
   {
     id: 'whiterabbitneo-v3-7b',
     name: 'WhiteRabbitNeo V3 7B',
-    bestFor: 'Pentest concepts, secure code review',
+    bestFor: 'Agent / tool-calling, pentest, code review',
     repo: 'bartowski/WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-GGUF',
     file: 'WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-Q4_K_M.gguf',
     sizeGb: 4.5,
     minRamGb: 8,
     license: 'Apache-2.0',
+    toolCapable: true,   // security-tuned AND emits tool calls → best for Agent mode
   },
   {
     id: 'whiterabbitneo-13b',
@@ -45,6 +47,7 @@ const MODELS = [
     sizeGb: 7.5,
     minRamGb: 16,
     license: 'Llama 2 + extra usage terms',
+    toolCapable: true,
   },
   {
     id: 'lily-7b',
@@ -65,8 +68,12 @@ const MODELS = [
     sizeGb: 2.0,
     minRamGb: 4,
     license: 'Qwen Research (check model card)',
+    toolCapable: true,
   },
 ];
+
+// Modes that drive the agent tool-calling loop → need a tool-capable model
+const AGENT_MODES = ['agent'];
 
 const fs = require('fs');
 
@@ -232,6 +239,7 @@ module.exports = {
   engineAsset,
   engineUrl,
   modelUrl,
+  AGENT_MODES,
   EMBED_MODEL,
   embedModelPath,
   embedModelUrl,

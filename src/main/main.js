@@ -31,6 +31,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'SecAssist',
+    icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     backgroundColor: '#0f1419',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -447,7 +448,12 @@ ipcMain.handle('chat:stop', (event, { requestId }) => activeChats.get(requestId)
 
 // One agent step: model may return tool_calls for the renderer to execute (with approval)
 ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages }) => {
-  const model = models.findModel(modelId);
+  // Auto-route: agent mode needs a tool-capable model
+  const route = models.routeModel({ modeId, requestedId: modelId });
+  if (route.switched) {
+    send('chat:status', { requestId, status: `Agent mode → using ${models.findModel(route.modelId).name} (tool-capable)` });
+  }
+  const model = models.findModel(route.modelId);
   const mode = MODES[modeId] || MODES.chat;
   const controller = new AbortController();
   activeChats.set(requestId, controller);

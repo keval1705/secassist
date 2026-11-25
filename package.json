@@ -29,7 +29,11 @@
       "src/**/*",
       "package.json"
     ],
+    "directories": {
+      "buildResources": "build"
+    },
     "win": {
+      "icon": "build/icon.png",
       "target": "nsis",
       "extraResources": [
         {
@@ -47,10 +51,12 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
+      "icon": "build/icon.png",
       "target": "dmg",
       "category": "public.app-category.developer-tools"
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "AppImage",
         "deb"

@@ -17,6 +17,7 @@ const state = {
   sshReady: false,
   sshTarget: '',
   engagement: [],
+  lastFile: null,
 };
 
 // Records each step so the report can be rebuilt later
@@ -173,8 +174,9 @@ function renderMarkdown(markdown) {
     // Only shell-like blocks get a Run button; prose/code audits do not
     const runnable = ['bash', 'sh', 'shell', 'console', 'zsh', ''].includes(lang);
     const runBtn = runnable ? '<button class="btn run-btn">▶ Run on Kali</button>' : '';
+    const saveBtn = state.lastFile ? '<button class="btn save-btn">💾 Save to file</button>' : '';
     return '<div class="code-block"><div class="code-actions">'
-      + `<button class="btn copy-btn">Copy</button>${runBtn}</div>`
+      + `<button class="btn copy-btn">Copy</button>${runBtn}${saveBtn}</div>`
       + `<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`;
   }).join('');
 }
@@ -729,6 +731,7 @@ el.attachBtn.addEventListener('click', async () => {
       return;
     }
     state.attachment = { ...file, kind: 'file' };
+    state.lastFile = { path: file.path, name: file.name };   // for "Save to file"
     showAttachChip('📎', file);
   } catch (err) {
     setStatus(`Could not read file: ${cleanError(err)}`);
@@ -1315,8 +1318,34 @@ el.messages.addEventListener('click', (event) => {
   if (runBtn) {
     const code = runBtn.closest('.code-block')?.querySelector('code')?.textContent || '';
     runOnKali(code.trim(), runBtn);
+    return;
+  }
+  const saveBtn = event.target.closest('.save-btn');
+  if (saveBtn) {
+    const code = saveBtn.closest('.code-block')?.querySelector('code')?.textContent || '';
+    saveCodeToFile(code, saveBtn);
   }
 });
+
+// Writes a code block back to the attached file (with a .bak backup)
+async function saveCodeToFile(code, btn) {
+  if (!state.lastFile?.path) {
+    setStatus('Attach a file first (📎) so I know where to save');
+    return;
+  }
+  if (!window.confirm(`Overwrite ${state.lastFile.path}?\nA backup (.bak) is created first.`)) {
+    return;
+  }
+  btn.disabled = true;
+  const result = await api.saveFile(state.lastFile.path, code);
+  btn.disabled = false;
+  if (result.ok) {
+    btn.textContent = '✓ Saved';
+    setStatus(`Saved to ${state.lastFile.path} (backup: ${result.backup})`);
+  } else {
+    setStatus(`Save failed: ${result.error}`);
+  }
+}
 
 // Per-command approval: the user clicks Run, confirms the exact command, then output goes back to the model
 async function runOnKali(command, runBtn) {

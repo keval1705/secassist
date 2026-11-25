@@ -195,6 +195,7 @@ html, body {
 .code-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; }
 .copy-btn, .run-btn { padding: 2px 8px; font-size: 12px; }
 .run-btn { border-color: var(--accent); color: var(--accent); }
+.save-btn { border-color: var(--warn); color: var(--warn); padding: 2px 8px; font-size: 12px; }
 
 .msg-cmd { align-self: flex-start; width: 100%; background: var(--code-bg); border: 1px solid var(--accent); }
 .cmd-head { color: var(--accent); font-family: var(--mono); font-size: 12px; margin-bottom: 6px; overflow-wrap: anywhere; }

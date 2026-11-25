@@ -122,10 +122,27 @@ ipcMain.handle('file:open', async () => {
   const content = fs.readFileSync(filePath, 'utf8');
   return {
     name: path.basename(filePath),
+    path: filePath,
     content: content.slice(0, MAX_ATTACH_CHARS),
     truncated: content.length > MAX_ATTACH_CHARS,
     totalChars: content.length,
   };
+});
+
+// Writes fixed code back to a file the user attached (backs up the original first)
+ipcMain.handle('file:save', (event, { filePath, content }) => {
+  try {
+    if (!filePath) {
+      return { ok: false, error: 'No file path' };
+    }
+    if (fs.existsSync(filePath)) {
+      fs.copyFileSync(filePath, `${filePath}.bak`);
+    }
+    fs.writeFileSync(filePath, content, 'utf8');
+    return { ok: true, backup: `${filePath}.bak` };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 });
 
 ipcMain.handle('url:fetch', (event, { url }) => fetchUrl(url));

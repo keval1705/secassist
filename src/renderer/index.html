@@ -17,6 +17,12 @@
         </div>
       </div>
 
+      <div class="section-label">Views</div>
+      <div class="btn-grid">
+        <button id="dashboardBtn" class="btn btn-tool">Dashboard</button>
+        <button id="consoleBtn" class="btn btn-tool">Console</button>
+      </div>
+
       <div class="section-label">Mode</div>
       <nav id="modeList" class="mode-list"></nav>
 
@@ -68,8 +74,15 @@
           <div id="modeTitle" class="mode-title"></div>
           <div id="modeDesc" class="mode-desc"></div>
         </div>
+        <div class="status-badges">
+          <span id="kaliBadge" class="badge badge-off clickable" title="Check Kali connection"><span class="dot"></span><span id="kaliBadgeText">Kali: offline</span></span>
+          <span id="modelBadge" class="badge" title="Active model"><span class="dot"></span><span id="modelBadgeText">Model: none</span></span>
+        </div>
         <div id="statusText" class="status-text"></div>
       </header>
+
+      <section id="dashboardView" class="view"></section>
+      <section id="execView" class="view"></section>
 
       <section id="messages" class="messages">
         <div id="emptyState" class="empty">
@@ -126,6 +139,13 @@
       <label class="field"><span>Scope — allowed targets (one per line: IP, CIDR, or host). Empty = no limit.</span><textarea id="scopeBox" rows="3" placeholder="10.10.10.5&#10;192.168.1.0/24&#10;lab.example.test"></textarea></label>
       <label class="field field-row"><input id="autoReconChk" type="checkbox"><span>Auto-run read-only recon (nmap/gobuster/whatweb…) without asking. Offensive/destructive commands still need approval.</span></label>
 
+      <h3 class="settings-sub">Authorization scope &amp; approval policy</h3>
+      <label class="field"><span>Allowed ports (comma-separated, e.g. 22,80,443). Empty = any port in scope.</span><input id="allowedPorts" type="text" placeholder="22,80,443"></label>
+      <label class="field"><span>Allowed tools (comma-separated, e.g. nmap,gobuster,nuclei). Empty = any tool.</span><input id="allowedTools" type="text" placeholder="nmap,gobuster,whatweb,nuclei"></label>
+      <label class="field"><span>Test window start (optional, YYYY-MM-DDTHH:MM). Empty = no limit.</span><input id="windowStart" type="datetime-local"></label>
+      <label class="field"><span>Test window end (optional).</span><input id="windowEnd" type="datetime-local"></label>
+      <label class="field field-row"><input id="autoMediumChk" type="checkbox"><span>Auto-run MEDIUM risk (scoped scanning) without asking. HIGH risk (exploit/brute/destructive) ALWAYS needs approval.</span></label>
+
       <h3 class="settings-sub">Metasploit RPC (optional) — start on Kali: <code>msfrpcd -U msf -P yourpass -p 55553 -S</code> (-S = no SSL)</h3>
       <label class="field"><span>RPC host / IP</span><input id="msfHost" type="text" placeholder="same as Kali IP"></label>
       <label class="field"><span>RPC port</span><input id="msfPort" type="number" value="55553"></label>
@@ -145,6 +165,10 @@
     </div>
   </div>
 
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script src="dashboard.js"></script>
+  <script src="execconsole.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

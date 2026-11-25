@@ -127,4 +127,36 @@ function runOnKali(command, opts = {}) {
   });
 }
 
-module.exports = { runOnKali };
+// Lightweight connection probe — does not create a tracked job
+function healthCheck() {
+  return new Promise((resolve) => {
+    const { ssh } = loadSettings();
+    if (!ssh?.host || !ssh?.user) {
+      resolve({ connected: false, reason: 'SSH not configured', host: '', user: '', os: '' });
+      return;
+    }
+    const proc = spawn('ssh', buildSshArgs(ssh, 'uname -sr; id -un'), { windowsHide: true });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => proc.kill(), 12000);
+    proc.stdout.on('data', (c) => { out = (out + c).slice(0, 2000); });
+    proc.stderr.on('data', (c) => { err = (err + c).slice(0, 2000); });
+    proc.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ connected: false, reason: e.message, host: ssh.host, user: ssh.user, os: '' });
+    });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      const lines = out.trim().split('\n').filter(Boolean);
+      resolve({
+        connected: code === 0,
+        reason: code === 0 ? 'ok' : (err.trim().slice(0, 160) || `exit ${code}`),
+        host: ssh.host,
+        user: ssh.user,
+        os: lines[0] || '',
+      });
+    });
+  });
+}
+
+module.exports = { runOnKali, healthCheck };

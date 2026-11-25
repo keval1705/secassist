@@ -18,6 +18,8 @@ const state = {
   sshTarget: '',
   engagement: [],
   lastFile: null,
+  view: 'chat',
+  kaliHealth: null,
 };
 
 // Records each step so the report can be rebuilt later
@@ -43,6 +45,21 @@ const el = {
   jobBar: document.getElementById('jobBar'),
   jobBarText: document.getElementById('jobBarText'),
   jobCancelBtn: document.getElementById('jobCancelBtn'),
+  dashboardBtn: document.getElementById('dashboardBtn'),
+  consoleBtn: document.getElementById('consoleBtn'),
+  dashboardView: document.getElementById('dashboardView'),
+  execView: document.getElementById('execView'),
+  messagesView: document.getElementById('messages'),
+  kaliBadge: document.getElementById('kaliBadge'),
+  kaliBadgeText: document.getElementById('kaliBadgeText'),
+  modelBadge: document.getElementById('modelBadge'),
+  modelBadgeText: document.getElementById('modelBadgeText'),
+  toastWrap: document.getElementById('toastWrap'),
+  allowedPorts: document.getElementById('allowedPorts'),
+  allowedTools: document.getElementById('allowedTools'),
+  windowStart: document.getElementById('windowStart'),
+  windowEnd: document.getElementById('windowEnd'),
+  autoMediumChk: document.getElementById('autoMediumChk'),
   revshellBtn: document.getElementById('revshellBtn'),
   rulesBtn: document.getElementById('rulesBtn'),
   auditBtn: document.getElementById('auditBtn'),
@@ -194,6 +211,10 @@ function scrollToBottom() {
 }
 
 function addBubble(className) {
+  // New chat/tool output belongs in the chat view — surface it if hidden
+  if (state.view !== 'chat') {
+    switchView('chat');
+  }
   el.emptyState.classList.add('hidden');
   const bubble = document.createElement('div');
   bubble.className = `msg ${className}`;
@@ -546,6 +567,7 @@ function renderModes() {
       state.modeId = mode.id;
       savePref('modeId', mode.id);
       renderModes();
+      switchView('chat');
     });
     el.modeList.appendChild(button);
   }
@@ -899,6 +921,11 @@ async function loadSshSettings() {
   el.sshKey.value = ssh.identityFile || '';
   el.scopeBox.value = (settings.scope || []).join('\n');
   el.autoReconChk.checked = Boolean(settings.autoRecon);
+  el.allowedPorts.value = (settings.allowedPorts || []).join(',');
+  el.allowedTools.value = (settings.allowedTools || []).join(',');
+  el.windowStart.value = settings.windowStart || '';
+  el.windowEnd.value = settings.windowEnd || '';
+  el.autoMediumChk.checked = Boolean(settings.riskPolicy?.autoMedium);
   const msf = settings.msf || {};
   el.msfHost.value = msf.host || '';
   el.msfPort.value = msf.port || 55553;
@@ -1188,28 +1215,87 @@ el.jobCancelBtn.addEventListener('click', async () => {
   setStatus(r?.ok ? 'Job cancelled' : `Cancel failed: ${r?.reason || 'unknown'}`);
 });
 
-el.jobsBtn.addEventListener('click', async () => {
-  const list = await api.listJobs(50);
-  const bubble = addBubble('msg-cmd');
-  const head = document.createElement('div');
-  head.className = 'cmd-head';
-  head.textContent = `Jobs — ${list.length} execution(s) (job_id · status · risk · tool)`;
-  bubble.appendChild(head);
-  if (!list.length) {
-    const pre = document.createElement('pre');
-    pre.className = 'cmd-out';
-    pre.textContent = 'No jobs yet. Approved Kali commands are tracked here with full status.';
-    bubble.appendChild(pre);
+// ---------- Views: chat / dashboard / exec console ----------
+
+function switchView(name) {
+  state.view = name;
+  const chat = name === 'chat';
+  el.dashboardView.classList.toggle('view-active', name === 'dashboard');
+  el.execView.classList.toggle('view-active', name === 'exec');
+  el.messagesView.classList.toggle('hidden', !chat);
+  document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Small non-blocking toast
+function toast(message, kind) {
+  const t = document.createElement('div');
+  t.className = `toast toast-${kind || 'info'}`;
+  t.textContent = message;
+  el.toastWrap.appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+// Live Kali connection badge from a real health check
+async function refreshKaliBadge() {
+  el.kaliBadgeText.textContent = 'Kali: checking…';
+  const h = await api.kaliHealth();
+  state.kaliHealth = h;
+  const ok = Boolean(h?.connected);
+  el.kaliBadge.classList.toggle('badge-ok', ok);
+  el.kaliBadge.classList.toggle('badge-off', !ok);
+  el.kaliBadgeText.textContent = ok ? `Kali: ${h.host}` : 'Kali: offline';
+  if (state.view === 'dashboard') {
+    openDashboard();
   }
-  for (const j of list) {
-    const row = document.createElement('pre');
-    row.className = 'cmd-out';
-    row.textContent = `[${j.execution_status}] ${j.risk_level} · ${j.tool_name} · ${j.command_summary}`
-      + (j.exit_code !== null ? ` (exit ${j.exit_code})` : '')
-      + (j.errors?.length ? ` · ${j.errors.join('; ')}` : '');
-    bubble.appendChild(row);
-  }
-  scrollToBottom();
+  return h;
+}
+
+function updateModelBadge() {
+  const m = state.models.find((model) => model.id === state.modelId);
+  el.modelBadgeText.textContent = `Model: ${m?.name ? m.name.split(' ')[0] : 'none'}`;
+  el.modelBadge.classList.toggle('badge-ok', Boolean(m));
+}
+
+async function openDashboard() {
+  switchView('dashboard');
+  const [jobs, activity] = await Promise.all([api.listJobs(100), api.listAudit()]);
+  window.Dashboard.render({
+    container: el.dashboardView,
+    data: {
+      connection: state.kaliHealth,
+      jobs,
+      activity,
+      modes: state.modes,
+    },
+    onNavigate: (modeId) => {
+      state.modeId = modeId;
+      savePref('modeId', modeId);
+      renderModes();
+      switchView('chat');
+    },
+  });
+}
+
+async function openConsole() {
+  switchView('exec');
+  const jobs = await api.listJobs(100);
+  window.ExecConsole.render({
+    container: el.execView,
+    jobs,
+    onCancel: async (jobId) => {
+      const r = await api.cancelJob(jobId);
+      toast(r?.ok ? 'Job cancelled' : `Cancel failed: ${r?.reason || 'unknown'}`, r?.ok ? 'ok' : 'err');
+      openConsole();
+    },
+  });
+}
+
+el.dashboardBtn.addEventListener('click', openDashboard);
+el.consoleBtn.addEventListener('click', openConsole);
+el.jobsBtn.addEventListener('click', openConsole);
+el.kaliBadge.addEventListener('click', async () => {
+  const h = await refreshKaliBadge();
+  toast(h?.connected ? `Connected: ${h.os || h.host}` : `Offline: ${h?.reason || 'not configured'}`, h?.connected ? 'ok' : 'err');
 });
 
 el.lootBtn.addEventListener('click', async () => {
@@ -1387,6 +1473,11 @@ el.saveSettingsBtn.addEventListener('click', async () => {
     },
     scope: el.scopeBox.value.split('\n').map((s) => s.trim()).filter(Boolean),
     autoRecon: el.autoReconChk.checked,
+    allowedPorts: el.allowedPorts.value.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0),
+    allowedTools: el.allowedTools.value.split(',').map((s) => s.trim()).filter(Boolean),
+    windowStart: el.windowStart.value || '',
+    windowEnd: el.windowEnd.value || '',
+    riskPolicy: { autoLow: true, autoMedium: el.autoMediumChk.checked },
     msf: {
       host: el.msfHost.value.trim(),
       port: Number(el.msfPort.value) || 55553,
@@ -1397,6 +1488,7 @@ el.saveSettingsBtn.addEventListener('click', async () => {
   });
   await loadSshSettings();
   el.sshTestResult.textContent = 'Saved';
+  refreshKaliBadge();
 });
 
 el.testSettingsBtn.addEventListener('click', async () => {
@@ -1423,7 +1515,7 @@ el.testMsfBtn.addEventListener('click', async () => {
     : `Failed: ${(result.error || '').slice(0, 80)}`;
 });
 
-el.modelSelect.addEventListener('change', () => useModel(el.modelSelect.value));
+el.modelSelect.addEventListener('change', () => { useModel(el.modelSelect.value); updateModelBadge(); });
 el.manageModelsBtn.addEventListener('click', openModels);
 el.closeModelsBtn.addEventListener('click', () => el.modelsModal.classList.add('hidden'));
 
@@ -1576,6 +1668,9 @@ async function init() {
     // Keep the basic sysinfo already set
   }
   await refreshModels();
+  updateModelBadge();
+  refreshKaliBadge();
+  openDashboard();
   if (!state.models.some((model) => model.installed)) {
     openModels();
   }

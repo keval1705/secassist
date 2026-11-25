@@ -11,7 +11,7 @@ const engine = require('./engine');
 const models = require('./models');
 const { fetchUrl } = require('./fetchurl');
 const { loadSettings, saveSettings } = require('./settings');
-const { runOnKali } = require('./runner');
+const { runOnKali, healthCheck } = require('./runner');
 const lessons = require('./lessons');
 
 // requestId → AbortController of a running chat stream
@@ -203,6 +203,13 @@ ipcMain.handle('cmd:risklevel', (event, { command }) => {
 const jobs = require('./jobs');
 ipcMain.handle('jobs:list', (event, { limit } = {}) => jobs.listJobs(limit || 100));
 ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
+
+// Connection health + tool count for the dashboard / connection panel
+ipcMain.handle('kali:health', async () => {
+  const health = await healthCheck();
+  const tools = kalitools.load();
+  return { ...health, toolCount: tools?.installed?.length || 0, lastCheck: new Date().toISOString() };
+});
 
 ipcMain.handle('loot:list', () => loot.readAll());
 ipcMain.handle('rules:gen', (event, { strings, title }) => {

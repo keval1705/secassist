@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('secassist', {
   riskLevel: (command) => ipcRenderer.invoke('cmd:risklevel', { command }),
   listJobs: (limit) => ipcRenderer.invoke('jobs:list', { limit }),
   cancelJob: (jobId) => ipcRenderer.invoke('jobs:cancel', { jobId }),
+  kaliHealth: () => ipcRenderer.invoke('kali:health'),
   onJobStart: (callback) => subscribe('job:start', callback),
   onJobDone: (callback) => subscribe('job:done', callback),
   detectKaliTools: () => ipcRenderer.invoke('kali:detectTools'),

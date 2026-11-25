@@ -256,6 +256,23 @@ textarea:focus, .model-select:focus { outline: 1px solid var(--accent); }
   font-family: var(--mono);
 }
 
+/* Running-job bar */
+.job-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+.job-bar #jobBarText { flex: 1; overflow-wrap: anywhere; }
+.job-spinner { animation: job-blink 1s steps(2, start) infinite; }
+@keyframes job-blink { to { opacity: 0.2; } }
+
 /* Models modal */
 .modal {
   position: fixed;

@@ -39,6 +39,10 @@ const el = {
   osintBtn: document.getElementById('osintBtn'),
   importScanBtn: document.getElementById('importScanBtn'),
   lootBtn: document.getElementById('lootBtn'),
+  jobsBtn: document.getElementById('jobsBtn'),
+  jobBar: document.getElementById('jobBar'),
+  jobBarText: document.getElementById('jobBarText'),
+  jobCancelBtn: document.getElementById('jobCancelBtn'),
   revshellBtn: document.getElementById('revshellBtn'),
   rulesBtn: document.getElementById('rulesBtn'),
   auditBtn: document.getElementById('auditBtn'),
@@ -1159,6 +1163,53 @@ el.osintBtn.addEventListener('click', async () => {
     setBusy(false);
     setStatus('');
   }
+});
+
+// ---------- Running-job bar + cancel ----------
+api.onJobStart((job) => {
+  state.activeJobId = job?.job_id || null;
+  el.jobBarText.textContent = `Running ${job?.tool_name || 'command'} [${job?.risk_level || '?'}] on ${job?.target || ''}`;
+  el.jobCancelBtn.disabled = false;
+  el.jobBar.classList.remove('hidden');
+});
+
+api.onJobDone(() => {
+  state.activeJobId = null;
+  el.jobBar.classList.add('hidden');
+});
+
+el.jobCancelBtn.addEventListener('click', async () => {
+  if (!state.activeJobId) {
+    return;
+  }
+  el.jobCancelBtn.disabled = true;
+  const r = await api.cancelJob(state.activeJobId);
+  el.jobBar.classList.add('hidden');
+  setStatus(r?.ok ? 'Job cancelled' : `Cancel failed: ${r?.reason || 'unknown'}`);
+});
+
+el.jobsBtn.addEventListener('click', async () => {
+  const list = await api.listJobs(50);
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = `Jobs — ${list.length} execution(s) (job_id · status · risk · tool)`;
+  bubble.appendChild(head);
+  if (!list.length) {
+    const pre = document.createElement('pre');
+    pre.className = 'cmd-out';
+    pre.textContent = 'No jobs yet. Approved Kali commands are tracked here with full status.';
+    bubble.appendChild(pre);
+  }
+  for (const j of list) {
+    const row = document.createElement('pre');
+    row.className = 'cmd-out';
+    row.textContent = `[${j.execution_status}] ${j.risk_level} · ${j.tool_name} · ${j.command_summary}`
+      + (j.exit_code !== null ? ` (exit ${j.exit_code})` : '')
+      + (j.errors?.length ? ` · ${j.errors.join('; ')}` : '');
+    bubble.appendChild(row);
+  }
+  scrollToBottom();
 });
 
 el.lootBtn.addEventListener('click', async () => {

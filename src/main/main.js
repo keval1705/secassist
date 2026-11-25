@@ -154,7 +154,9 @@ const loot = require('./loot');
 const verify = require('./verify');
 
 ipcMain.handle('kali:run', async (event, { command, expect }) => {
-  const result = await runOnKali(command);
+  // Tell the UI a job started so it can show a running indicator + cancel button
+  const result = await runOnKali(command, { onJob: (job) => send('job:start', job) });
+  send('job:done', { job_id: result.job_id, execution_status: result.execution_status });
   // Verification: judge success/failure so the agent can adapt
   const combined = `${result.stdout || ''}\n${result.stderr || ''}`;
   const v = verify.evaluate({ output: combined, code: result.code, expect });
@@ -189,6 +191,18 @@ ipcMain.handle('cmd:classify', (event, { command }) => {
   const { autoRecon } = loadSettings();
   return { ...risk, autoRun: Boolean(autoRecon && risk.auto) };
 });
+
+// 3-tier risk + whether the configured policy needs approval
+ipcMain.handle('cmd:risklevel', (event, { command }) => {
+  const risklevel = require('./risklevel');
+  const rl = risklevel.level(command);
+  const { riskPolicy } = loadSettings();
+  return { ...rl, needsApproval: risklevel.requiresApproval({ level: rl.level, policy: riskPolicy }) };
+});
+
+const jobs = require('./jobs');
+ipcMain.handle('jobs:list', (event, { limit } = {}) => jobs.listJobs(limit || 100));
+ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
 
 ipcMain.handle('loot:list', () => loot.readAll());
 ipcMain.handle('rules:gen', (event, { strings, title }) => {

@@ -48,6 +48,7 @@
       <div class="section-label">Loot &amp; output</div>
       <div class="btn-grid">
         <button id="lootBtn" class="btn btn-tool">Loot</button>
+        <button id="jobsBtn" class="btn btn-tool">Jobs</button>
         <button id="rulesBtn" class="btn btn-tool">Rules</button>
         <button id="reportBtn" class="btn btn-tool">Report</button>
         <button id="auditBtn" class="btn btn-tool">Audit log</button>
@@ -78,6 +79,11 @@
       </section>
 
       <footer class="composer">
+        <div id="jobBar" class="job-bar hidden">
+          <span class="job-spinner">●</span>
+          <span id="jobBarText">Running…</span>
+          <button id="jobCancelBtn" class="btn btn-danger">Cancel</button>
+        </div>
         <div id="attachChip" class="attach-chip hidden">
           <span id="attachName"></span>
           <button id="attachClear" class="chip-x" title="Remove file">×</button>

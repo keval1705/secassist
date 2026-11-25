@@ -235,6 +235,7 @@ async function startEmbedServer({ serverBin, modelPath }) {
 
   const port = await getFreePort();
   const binDir = path.dirname(serverBin);
+  const embedThreads = String(Math.max(2, (os.cpus()?.length || 4) - 1));
   const proc = spawn(serverBin, [
     '-m', modelPath,
     '--host', '127.0.0.1',
@@ -242,6 +243,8 @@ async function startEmbedServer({ serverBin, modelPath }) {
     '--embeddings',
     '--pooling', 'mean',
     '-c', '512',
+    '-t', embedThreads,
+    '-tb', embedThreads,
   ], {
     cwd: binDir,
     env: { ...process.env, LD_LIBRARY_PATH: binDir, DYLD_LIBRARY_PATH: binDir },

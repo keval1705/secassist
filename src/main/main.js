@@ -167,6 +167,12 @@ ipcMain.handle('kali:run', async (event, { command, expect }) => {
 
 const hashcrack = require('./hashcrack');
 
+ipcMain.handle('cmd:classify', (event, { command }) => {
+  const risk = require('./commandrisk').classify(command);
+  const { autoRecon } = loadSettings();
+  return { ...risk, autoRun: Boolean(autoRecon && risk.auto) };
+});
+
 ipcMain.handle('loot:list', () => loot.readAll());
 ipcMain.handle('rules:gen', (event, { strings, title }) => {
   const dr = require('./detectrules');

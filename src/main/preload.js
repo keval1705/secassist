@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('secassist', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', { settings }),
   runOnKali: (command, expect) => ipcRenderer.invoke('kali:run', { command, expect }),
+  classifyCommand: (command) => ipcRenderer.invoke('cmd:classify', { command }),
   detectKaliTools: () => ipcRenderer.invoke('kali:detectTools'),
   kaliToolsStatus: () => ipcRenderer.invoke('kali:toolsStatus'),
   msfExec: (command) => ipcRenderer.invoke('msf:exec', { command }),

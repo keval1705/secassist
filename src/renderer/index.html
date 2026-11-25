@@ -116,6 +116,7 @@
       <label class="field"><span>User</span><input id="sshUser" type="text" placeholder="kali"></label>
       <label class="field"><span>Private key file (optional)</span><input id="sshKey" type="text" placeholder="C:\Users\you\.ssh\id_ed25519"></label>
       <label class="field"><span>Scope — allowed targets (one per line: IP, CIDR, or host). Empty = no limit.</span><textarea id="scopeBox" rows="3" placeholder="10.10.10.5&#10;192.168.1.0/24&#10;lab.example.test"></textarea></label>
+      <label class="field field-row"><input id="autoReconChk" type="checkbox"><span>Auto-run read-only recon (nmap/gobuster/whatweb…) without asking. Offensive/destructive commands still need approval.</span></label>
 
       <h3 class="settings-sub">Metasploit RPC (optional) — start on Kali: <code>msfrpcd -U msf -P yourpass -p 55553 -S</code> (-S = no SSL)</h3>
       <label class="field"><span>RPC host / IP</span><input id="msfHost" type="text" placeholder="same as Kali IP"></label>

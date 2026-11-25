@@ -47,6 +47,7 @@ const el = {
   sshUser: document.getElementById('sshUser'),
   sshKey: document.getElementById('sshKey'),
   scopeBox: document.getElementById('scopeBox'),
+  autoReconChk: document.getElementById('autoReconChk'),
   msfHost: document.getElementById('msfHost'),
   msfPort: document.getElementById('msfPort'),
   msfUser: document.getElementById('msfUser'),
@@ -419,7 +420,10 @@ async function runToolCall(call) {
       openSettings();
       return 'Kali SSH is not configured; command not run.';
     }
-    if (!window.confirm(`Agent wants to run on ${state.sshTarget}:\n\n${command}\n\n${args.purpose || ''}`)) {
+    const risk = await api.classifyCommand(command);
+    if (risk.autoRun) {
+      renderToolNote(`⚡ auto-run (${risk.reason}): ${command.slice(0, 70)}`);
+    } else if (!window.confirm(`Agent wants to run on ${state.sshTarget}:\n\n${command}\n\n${args.purpose || ''}`)) {
       return 'User DENIED this command. Suggest a safer alternative.';
     }
     setStatus(`Running: ${command}`);
@@ -885,6 +889,7 @@ async function loadSshSettings() {
   el.sshUser.value = ssh.user || 'kali';
   el.sshKey.value = ssh.identityFile || '';
   el.scopeBox.value = (settings.scope || []).join('\n');
+  el.autoReconChk.checked = Boolean(settings.autoRecon);
   const msf = settings.msf || {};
   el.msfHost.value = msf.host || '';
   el.msfPort.value = msf.port || 55553;
@@ -1246,6 +1251,7 @@ el.saveSettingsBtn.addEventListener('click', async () => {
       identityFile: el.sshKey.value.trim(),
     },
     scope: el.scopeBox.value.split('\n').map((s) => s.trim()).filter(Boolean),
+    autoRecon: el.autoReconChk.checked,
     msf: {
       host: el.msfHost.value.trim(),
       port: Number(el.msfPort.value) || 55553,
@@ -1322,8 +1328,8 @@ async function runOnKali(command, runBtn) {
     openSettings();
     return;
   }
-  const confirmed = window.confirm(`Run on ${state.sshTarget}:\n\n${command}`);
-  if (!confirmed) {
+  const risk = await api.classifyCommand(command);
+  if (!risk.autoRun && !window.confirm(`Run on ${state.sshTarget}:\n\n${command}`)) {
     return;
   }
   runBtn.disabled = true;

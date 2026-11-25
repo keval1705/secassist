@@ -1,39 +1,67 @@
 # SecAssist
 
-Offline AI security assistant for authorized labs. Runs cybersecurity LLMs (Foundation-Sec, WhiteRabbitNeo, Lily, Qwen Coder) locally on Windows, macOS and Linux. Nothing needs to be pre-installed on the user's PC: on first use the app downloads the llama.cpp engine (~25 MB) and the chosen model (2–7.5 GB) into its own data folder.
+**Offline AI assistant for authorized security testing.** Runs cybersecurity LLMs locally (no cloud, no API keys, nothing leaves your machine) and drives your own Kali Linux box over SSH, with every command gated behind your approval.
 
-## Modes
-- **Log Analyzer**: suspicious events, severity, MITRE ATT&CK mapping, defensive actions
-- **OWASP Code Audit**: OWASP Top 10 (2021) + CWE findings with fixed code
-- **Defensive Scripts**: read-only-by-default Python/Bash automation
-- **CTF Tutor**: concept-first, hints before walkthroughs
-- **General**: security Q&A
+> Built for authorized penetration testing, CTF practice, and defensive security education.
 
-Commands suggested by the model are only displayed, never executed.
+---
 
-## Develop
+## ⚠️ Legal & authorized use only
+
+SecAssist is intended **solely** for systems you own or have **explicit written permission** to test. Unauthorized access to computer systems is illegal in most jurisdictions.
+
+- You are responsible for staying within the scope of your engagement.
+- The tool never runs an offensive command on its own — **every command requires your explicit approval**, and a built-in scope guard blocks targets outside your allow-list.
+- All actions are written to a local, append-only audit log.
+- The authors accept no liability for misuse.
+
+By using this software you confirm you have authorization for every target you test.
+
+---
+
+## Features
+
+- **11 assistant modes** — General, Attack Planner, Agent (tool-calling), Pentest, Web Target, Network & Devices, RE / Binary, Log Analyzer, OWASP Code Audit, Defensive Scripts, CTF Tutor.
+- **Agent mode** — the model autonomously calls tools (`run_on_kali`, `msf_console`, `fetch_url`, `search_kb`) with streaming output; you approve each Kali command.
+- **Kali integration** — SSH runner with per-command approval, auto-detection of 120+ installed tools, Metasploit RPC.
+- **Recon chain** — adaptive `nmap → gobuster/nikto → DB/NoSQL/camera-IoT` enumeration.
+- **Offline knowledge (RAG)** — HackTricks + exploit-db indexed locally, with hybrid keyword + semantic search.
+- **Safety** — scope guard, audit log, authorized-use prompting, commands never auto-run.
+- **Loot & post-ex** — auto-captures creds/hashes/tokens, one-click hashcat, reverse-shell generator, pivoting helper.
+- **Reporting** — Markdown + PDF engagement reports, YARA/Sigma detection-rule generation.
+- **Multi-target projects** — isolated loot/notes/RAG per engagement.
+- **Standalone MCP server** — expose the Kali tools to Claude Desktop / Claude Code.
+- **Cross-platform** — Windows, macOS, Linux (Electron + llama.cpp).
+
+## Architecture
+
+| Layer | Tech |
+|---|---|
+| App shell | Electron (Node.js, JavaScript) |
+| Model engine | llama.cpp (`llama-server`, CPU; auto-downloaded) |
+| Models | GGUF (Foundation-Sec, WhiteRabbitNeo, Lily, Qwen) — downloaded in-app |
+| Execution | Your Kali Linux box over SSH (OpenSSH, key auth) |
+
+The local model only **decides** what to do; the heavy lifting (nmap, metasploit, hydra, …) runs on your Kali machine. Nothing is sent to any third party.
+
+## Install (development)
+
 ```bash
 npm install
 npm start
 ```
 
 ## Build installers
-Push a `v*` tag (or run the workflow manually). `.github/workflows/build.yml` builds `.exe` (NSIS), `.dmg`, `.AppImage` and `.deb`. The Windows build bundles the current VC++ runtime DLLs, because older `MSVCP140.dll` versions crash llama-server.
 
-## MCP server (use SecAssist's Kali tools from Claude Desktop / Claude Code)
-A standalone stdio MCP server exposes `run_on_kali` and `fetch_url` (scope-guarded + audited). Add to your MCP client config:
-```json
-{
-  "mcpServers": {
-    "secassist": {
-      "command": "node",
-      "args": ["D:/Learning/secassist/src/mcp/mcp-server.js"],
-      "env": { "SECASSIST_DATA": "D:/SecAssist" }
-    }
-  }
-}
+```bash
+npm run dist          # current OS
 ```
-`SECASSIST_DATA` is the data folder (where `settings.json` with your SSH host + scope lives). Set it up once in the app, then any MCP client can drive Kali through it.
+CI (`.github/workflows/build.yml`) builds `.exe`, `.dmg`, `.AppImage` and `.deb` on tag push.
 
-## Where data lives
-`<userData>/SecAssist/engine/<build>` and `<userData>/SecAssist/models`. Engine build is pinned in `src/main/config.js` (`ENGINE_BUILD`).
+## MCP server
+
+A standalone stdio MCP server exposes the Kali tools to any MCP client — see the config snippet in [`src/mcp/mcp-server.js`](src/mcp/mcp-server.js).
+
+## License
+
+[MIT](LICENSE) — with the authorized-use terms above.

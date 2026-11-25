@@ -471,7 +471,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
       .join('\n\n');
     const message = await engine.chatOnceStream({
       messages: [{ role: 'system', content: systemContent }].concat(messages),
-      tools: TOOLS,
+      responseFormat: { type: 'json_object' },   // force valid JSON → reliable tool-calling
       onToken: (token) => send('chat:token', { requestId, token }),
       signal: controller.signal,
     });

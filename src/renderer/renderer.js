@@ -311,42 +311,28 @@ async function runAgentTurn(content) {
         state.answerEl = null;
         break;
       }
-      messages.push(message);
-
-      // Fallback: some models emit the tool call as a ```json block in content
-      // instead of structured tool_calls — parse those so the agent still works.
-      let calls = message.tool_calls || [];
-      if (!calls.length) {
-        const parsed = parseContentToolCalls(message.content);
-        if (parsed.length) {
-          calls = parsed;
-          messages[messages.length - 1] = { role: 'assistant', content: '', tool_calls: calls };
-        }
-      }
-
-      if (calls.length) {
-        state.answerEl.remove();   // this step was a tool call, not prose
-      } else if (message.content?.trim()) {
-        logEngage({ type: 'assistant', text: message.content });
-      } else {
-        state.answerEl.remove();
-      }
+      messages.push({ role: 'assistant', content: message.content || '' });
+      state.answerEl.remove();   // raw JSON is not shown; we render the action/answer ourselves
       state.answerEl = null;
 
-      if (!calls.length) {
-        state.history.push({ role: 'assistant', content: message.content || '(no answer)' });
+      // Agent speaks JSON: {"tool","args"} to act, or {"final"} to finish
+      const action = parseAgentJson(message.content);
+      if (!action || action.final !== undefined) {
+        const text = action?.final || message.content || '(no answer)';
+        const bubble = addBubble('msg-assistant');
+        bubble.innerHTML = renderMarkdown(String(text));
+        logEngage({ type: 'assistant', text: String(text) });
+        state.history.push({ role: 'assistant', content: String(text) });
+        scrollToBottom();
         break;
       }
 
-      for (const call of calls) {
-        const result = await runToolCall(call);
-        messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          name: call.function?.name,
-          content: result,
-        });
-      }
+      const call = {
+        id: `call_${step}`,
+        function: { name: action.tool, arguments: JSON.stringify(action.args || {}) },
+      };
+      const result = await runToolCall(call);
+      messages.push({ role: 'user', content: `Result of ${action.tool}:\n${result}\nNext step (JSON only).` });
     }
   } catch (err) {
     const bubble = addBubble('msg-error');
@@ -356,6 +342,26 @@ async function runAgentTurn(content) {
     setBusy(false);
     setStatus('');
     el.input.focus();
+  }
+}
+
+// Parses the agent's JSON reply: {"tool","args"} to act, or {"final"} to finish
+function parseAgentJson(content) {
+  if (!content) {
+    return null;
+  }
+  try {
+    return JSON.parse(content);
+  } catch (err) {
+    const m = content.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        return JSON.parse(m[0]);
+      } catch (err2) {
+        return null;
+      }
+    }
+    return null;
   }
 }
 

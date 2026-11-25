@@ -273,15 +273,24 @@ async function embed(texts) {
   return (data?.data || []).map((item) => item.embedding);
 }
 
-// Streaming agent step: streams text via onToken AND assembles any tool_calls from the deltas
-async function chatOnceStream({ messages, tools, onToken, signal }) {
+// Streaming agent step: streams text via onToken AND assembles any tool_calls from the deltas.
+// When responseFormat is given (e.g. {type:'json_object'}), the model is forced to emit valid JSON
+// so the agent can use a reliable {"tool","args"}/{"final"} protocol instead of flaky native tool_calls.
+async function chatOnceStream({ messages, tools, responseFormat, onToken, signal }) {
   if (!server) {
     throw new Error('Engine is not running');
+  }
+  const body = { messages, stream: true, temperature: 0.2 };
+  if (responseFormat) {
+    body.response_format = responseFormat;
+  } else if (tools) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
   }
   const res = await fetch(`http://127.0.0.1:${server.port}/v1/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, tools, tool_choice: 'auto', stream: true, temperature: 0.3 }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!res.ok) {

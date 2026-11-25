@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.gguf
 *.part
+
+.node/

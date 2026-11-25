@@ -44,8 +44,15 @@ By using this software you confirm you have authorization for every target you t
 
 The local model only **decides** what to do; the heavy lifting (nmap, metasploit, hydra, …) runs on your Kali machine. Nothing is sent to any third party.
 
-## Install (development)
+## Install & run
 
+**Easiest — one click / one command** (installs Node automatically if missing, then opens the app):
+- Double-click **`START.bat`**, or run:
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+**From source (if you already have Node.js):**
 ```bash
 npm install
 npm start

@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const net = require('net');
 const { spawn } = require('child_process');
@@ -140,11 +141,15 @@ async function startServer({ serverBin, modelPath }) {
 
   const port = await getFreePort();
   const binDir = path.dirname(serverBin);
+  // Use all CPU cores but one (leave a core for the UI) — biggest CPU speed lever
+  const threads = String(Math.max(2, (os.cpus()?.length || 4) - 1));
   const args = [
     '-m', modelPath,
     '--host', '127.0.0.1',
     '--port', String(port),
     '-c', String(CONTEXT_SIZE),
+    '-t', threads,
+    '-tb', threads,
     '--jinja',
   ];
   const proc = spawn(serverBin, args, {

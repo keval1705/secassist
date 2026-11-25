@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('secassist', {
   ragQuery: (text) => ipcRenderer.invoke('rag:query', { text }),
   reconFirst: (target) => ipcRenderer.invoke('recon:first', { target }),
   reconNext: (target, nmapOutput) => ipcRenderer.invoke('recon:next', { target, nmapOutput }),
+  runOsint: (args) => ipcRenderer.invoke('osint:run', args),
   saveReport: (report) => ipcRenderer.invoke('report:save', report),
   runDoctor: () => ipcRenderer.invoke('doctor:run'),
   fixEngine: () => ipcRenderer.invoke('doctor:fixEngine'),

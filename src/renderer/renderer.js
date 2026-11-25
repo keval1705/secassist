@@ -36,6 +36,7 @@ const el = {
   storageBtn: document.getElementById('storageBtn'),
   reportBtn: document.getElementById('reportBtn'),
   reconBtn: document.getElementById('reconBtn'),
+  osintBtn: document.getElementById('osintBtn'),
   importScanBtn: document.getElementById('importScanBtn'),
   lootBtn: document.getElementById('lootBtn'),
   revshellBtn: document.getElementById('revshellBtn'),
@@ -1119,6 +1120,46 @@ async function runReconChain(target) {
     setStatus('');
   }
 }
+
+el.osintBtn.addEventListener('click', async () => {
+  const target = el.input.value.trim().split(/\s+/)[0];
+  if (!target || !target.includes('.')) {
+    setStatus('Type a domain like example.com in the box, then click OSINT');
+    return;
+  }
+  if (state.requestId) {
+    return;
+  }
+  el.input.value = '';
+  setBusy(true);
+  setStatus(`Passive OSINT on ${target}…`);
+  try {
+    const result = await api.runOsint({ target });
+    logEngage({ type: 'user', text: `OSINT: ${result.domain}` });
+    const bubble = addBubble('msg-cmd');
+    const head = document.createElement('div');
+    head.className = 'cmd-head';
+    head.textContent = `OSINT ${result.domain} — ${result.counts.subdomains} subdomains, `
+      + `${result.counts.ips} IPs, ${result.counts.exposures} exposed`;
+    bubble.appendChild(head);
+    const pre = document.createElement('pre');
+    pre.className = 'cmd-out';
+    pre.textContent = result.report;
+    bubble.appendChild(pre);
+    scrollToBottom();
+
+    await runTurn('This is passive OSINT (public sources) for an authorized assessment. '
+      + 'Summarize the attack surface: most interesting subdomains, exposed services/CVEs worth '
+      + 'a closer look, and the top 3 next passive recon moves. Keep it short.\n\n'
+      + result.report);
+  } catch (err) {
+    const bubble = addBubble('msg-error');
+    bubble.textContent = cleanError(err);
+  } finally {
+    setBusy(false);
+    setStatus('');
+  }
+});
 
 el.lootBtn.addEventListener('click', async () => {
   const loot = await api.listLoot();

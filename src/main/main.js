@@ -412,6 +412,9 @@ const recon = require('./recon');
 ipcMain.handle('recon:first', (event, { target }) => recon.firstStep(target));
 ipcMain.handle('recon:next', (event, { target, nmapOutput }) => recon.nextSteps(target, nmapOutput));
 
+const osint = require('./osint');
+ipcMain.handle('osint:run', (event, args) => osint.runOsint(args));
+
 ipcMain.handle('doctor:run', () => require('./doctor').diagnose());
 ipcMain.handle('doctor:fixEngine', async () => {
   try {

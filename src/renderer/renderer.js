@@ -47,8 +47,11 @@ const el = {
   jobCancelBtn: document.getElementById('jobCancelBtn'),
   dashboardBtn: document.getElementById('dashboardBtn'),
   consoleBtn: document.getElementById('consoleBtn'),
+  assetsBtn: document.getElementById('assetsBtn'),
+  paletteBtn: document.getElementById('paletteBtn'),
   dashboardView: document.getElementById('dashboardView'),
   execView: document.getElementById('execView'),
+  assetView: document.getElementById('assetView'),
   messagesView: document.getElementById('messages'),
   kaliBadge: document.getElementById('kaliBadge'),
   kaliBadgeText: document.getElementById('kaliBadgeText'),
@@ -1222,8 +1225,20 @@ function switchView(name) {
   const chat = name === 'chat';
   el.dashboardView.classList.toggle('view-active', name === 'dashboard');
   el.execView.classList.toggle('view-active', name === 'exec');
+  el.assetView.classList.toggle('view-active', name === 'assets');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Attack-surface inventory built from executed jobs
+async function openAssets() {
+  switchView('assets');
+  const { inventory, summary } = await api.getAssets();
+  window.AssetView.render({
+    container: el.assetView,
+    data: { inventory, summary },
+    onNavigate: (view) => { if (view === 'console') { openConsole(); } },
+  });
 }
 
 // Small non-blocking toast
@@ -1292,7 +1307,35 @@ async function openConsole() {
 
 el.dashboardBtn.addEventListener('click', openDashboard);
 el.consoleBtn.addEventListener('click', openConsole);
+el.assetsBtn.addEventListener('click', openAssets);
 el.jobsBtn.addEventListener('click', openConsole);
+
+// Command palette (Ctrl+K) — actions are rebuilt fresh each open
+function paletteItems() {
+  const items = [
+    { id: 'view-dashboard', label: 'Go to Dashboard', hint: 'View', run: openDashboard },
+    { id: 'view-console', label: 'Open Execution Console', hint: 'View', run: openConsole },
+    { id: 'view-assets', label: 'Open Attack Surface', hint: 'View', run: openAssets },
+    { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
+    { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
+    { id: 'act-models', label: 'Manage models', hint: 'Action', run: openModels },
+    { id: 'act-newchat', label: 'New chat', hint: 'Action', run: () => el.newChatBtn.click() },
+  ];
+  for (const mode of state.modes) {
+    items.push({
+      id: `mode-${mode.id}`,
+      label: `Mode: ${mode.label}`,
+      hint: 'Mode',
+      run: () => { state.modeId = mode.id; savePref('modeId', mode.id); renderModes(); switchView('chat'); },
+    });
+  }
+  return items;
+}
+window.Palette.init({ getItems: paletteItems });
+el.paletteBtn.addEventListener('click', () => {
+  const ev = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true });
+  document.dispatchEvent(ev);
+});
 el.kaliBadge.addEventListener('click', async () => {
   const h = await refreshKaliBadge();
   toast(h?.connected ? `Connected: ${h.os || h.host}` : `Offline: ${h?.reason || 'not configured'}`, h?.connected ? 'ok' : 'err');

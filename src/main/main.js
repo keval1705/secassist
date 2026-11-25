@@ -204,6 +204,14 @@ const jobs = require('./jobs');
 ipcMain.handle('jobs:list', (event, { limit } = {}) => jobs.listJobs(limit || 100));
 ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
 
+// Attack-surface inventory aggregated from executed jobs (no external data)
+ipcMain.handle('assets:get', () => {
+  const assets = require('./assets');
+  const allJobs = jobs.listJobs(500);
+  const inventory = assets.aggregate(allJobs);
+  return { inventory, summary: assets.summary(inventory) };
+});
+
 // Connection health + tool count for the dashboard / connection panel
 ipcMain.handle('kali:health', async () => {
   const health = await healthCheck();

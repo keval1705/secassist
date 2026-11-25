@@ -371,7 +371,12 @@ async function runAgentTurn(content) {
       // Agent speaks JSON: {"tool","args"} to act, or {"final"} to finish
       const action = parseAgentJson(message.content);
       if (!action || action.final !== undefined) {
-        const text = action?.final || message.content || '(no answer)';
+        let text = action?.final || message.content || '(no answer)';
+        // A weak model that emitted broken/partial JSON instead of a clean tool-call
+        if (!action && /^[\s`]*\{?\s*"?tool"?\s*:/.test(message.content || '')) {
+          text = 'Model valid tool-call JSON nahi bana paya (output toot gaya). '
+            + 'Dobara bhejo, ya sirf explanation chahiye to **Pentest** / **General** mode use karo (Agent mode tool-execution ke liye hai).';
+        }
         const bubble = addBubble('msg-assistant');
         bubble.innerHTML = renderMarkdown(String(text));
         logEngage({ type: 'assistant', text: String(text) });

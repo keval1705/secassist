@@ -42,12 +42,41 @@ function installCommand(tool) {
   return INSTALL[name] || `sudo apt-get install -y ${name}`;
 }
 
-// Injected into the agent prompt so it installs non-apt tools correctly
-function note() {
-  const special = Object.keys(INSTALL).join(', ');
-  return 'TOOL INSTALL: if a command is "not found", install it then retry. Most tools: `sudo apt-get install -y <tool>`. '
-    + `These need a different method (pipx / go install / github) — use it instead of apt: ${special}. `
-    + 'Examples: netexec/certipy → pipx install; subfinder/nuclei/kerbrute → go install; linpeas/winpeas → curl the release from peass-ng.';
+// Common install failures → the fix command to run before retrying
+const RECOVERY = [
+  ['could not get lock|dpkg.*lock|lock.*held', 'sudo killall apt apt-get 2>/dev/null; sudo rm -f /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock*; sudo dpkg --configure -a'],
+  ['unable to locate package|has no installation candidate', 'sudo apt-get update'],
+  ['pipx: command not found|no module named pipx', 'sudo apt-get install -y pipx && pipx ensurepath && export PATH=$PATH:~/.local/bin'],
+  ['go: command not found', 'sudo apt-get install -y golang-go && export PATH=$PATH:~/go/bin'],
+  ['unmet dependencies|broken packages|held broken', 'sudo apt-get -f install -y && sudo dpkg --configure -a'],
+  ['externally-managed-environment', 'use pipx instead of pip, or add --break-system-packages'],
+  ['no space left on device', 'sudo apt-get clean && sudo rm -rf /tmp/* ~/.cache/*'],
+  ['gpg error|not signed|no_pubkey|signatures couldn.t be verified', 'sudo apt-get update --allow-insecure-repositories; sudo apt-key update 2>/dev/null'],
+  ['temporary failure resolving|could not resolve|network is unreachable', 'retry after checking connectivity: ping -c1 8.8.8.8'],
+  ['permission denied', 'prefix the command with sudo'],
+  ['404 +not found', 'sudo apt-get update && check the exact package name (apt-cache search <keyword>)'],
+];
+
+// Looks up a fix command for an install error string
+function recoveryFor(errorText) {
+  const t = (errorText || '').toLowerCase();
+  for (const [pat, fix] of RECOVERY) {
+    if (new RegExp(pat, 'i').test(t)) {
+      return fix;
+    }
+  }
+  return null;
 }
 
-module.exports = { INSTALL, installCommand, note };
+// Injected into the agent prompt so it installs non-apt tools correctly AND recovers from install errors
+function note() {
+  const special = Object.keys(INSTALL).join(', ');
+  const recov = RECOVERY.map(([pat, fix]) => `- if the error mentions "${pat.split('|')[0]}" → run: ${fix}`).join('\n');
+  return 'TOOL INSTALL: if a command is "not found", install it then retry. Most tools: `sudo apt-get install -y <tool>`. '
+    + `These need a different method (pipx / go install / github) — use it instead of apt: ${special}. `
+    + 'netexec/certipy → pipx install; subfinder/nuclei/kerbrute → go install; linpeas/winpeas → curl the peass-ng release.\n'
+    + 'IF AN INSTALL FAILS, read the error and auto-fix before retrying:\n' + recov + '\n'
+    + 'After applying the fix, re-run the original install, then the original command. Do not give up on the first install error.';
+}
+
+module.exports = { INSTALL, installCommand, recoveryFor, note };

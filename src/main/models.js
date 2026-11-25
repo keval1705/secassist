@@ -25,6 +25,7 @@ function listModels() {
     ...model,
     installed: fs.existsSync(modelPath(model)),
     downloading: activeDownloads.has(model.id),
+    partial: fs.existsSync(`${modelPath(model)}.part`) && !activeDownloads.has(model.id),
     fitsRam: ramGb >= model.minRamGb,
   }));
 }

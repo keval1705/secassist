@@ -653,10 +653,16 @@ function renderModelCards() {
     if (model.installed) {
       actions.append(
         makeButton({ label: 'Use', className: 'btn btn-primary', onClick: () => useModel(model.id) }),
-        makeButton({ label: 'Delete', className: 'btn btn-danger', onClick: () => removeModel(model.id) }),
+        makeButton({ label: 'Delete', className: 'btn btn-danger', onClick: () => removeModel(model.id, model.name) }),
       );
     } else if (model.downloading) {
       actions.append(makeButton({ label: 'Cancel', className: 'btn btn-danger', onClick: () => api.cancelDownload(model.id) }));
+    } else if (model.partial) {
+      // Leftover .part from an interrupted download — let the user resume or clean it up
+      actions.append(
+        makeButton({ label: 'Resume', className: 'btn', onClick: () => downloadModel(model.id) }),
+        makeButton({ label: 'Delete partial', className: 'btn btn-danger', onClick: () => removeModel(model.id, `${model.name} (partial download)`) }),
+      );
     } else {
       actions.append(makeButton({ label: 'Download', className: 'btn', onClick: () => downloadModel(model.id) }));
     }
@@ -716,9 +722,13 @@ async function downloadModel(modelId) {
   await refreshModels();
 }
 
-async function removeModel(modelId) {
+async function removeModel(modelId, label) {
+  if (!window.confirm(`Delete ${label || 'this model'} from disk? You can re-download it later.`)) {
+    return;
+  }
   await api.removeModel(modelId);
   await refreshModels();
+  updateModelBadge();
 }
 
 // ---------- Events ----------

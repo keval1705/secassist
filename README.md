@@ -58,6 +58,27 @@ npm run dist          # current OS
 ```
 CI (`.github/workflows/build.yml`) builds `.exe`, `.dmg`, `.AppImage` and `.deb` on tag push.
 
+## Setting up Kali (if you don't have it)
+
+SecAssist runs the actual tools on a Kali Linux box over SSH. If you don't have one:
+
+**Windows — one command (WSL):**
+```powershell
+wsl --install -d kali-linux
+```
+Then inside Kali, install the tools + SSH and start it:
+```bash
+sudo apt update && sudo apt -y install openssh-server nmap gobuster sqlmap hydra metasploit-framework
+sudo systemctl enable --now ssh
+mkdir -p ~/.ssh && echo "<your-public-key>" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+ip a   # note the Kali IP
+```
+Generate a key on Windows first if needed: `ssh-keygen -t ed25519`, then paste `~/.ssh/id_ed25519.pub` into the command above.
+
+**Other options:** a Kali VM (VirtualBox/VMware), a Raspberry Pi, or a cloud VM.
+
+In SecAssist → **Kali SSH settings**, enter the host/IP, user (`kali`), and your private key, then **Test connection** — the app auto-detects installed tools.
+
 ## MCP server
 
 A standalone stdio MCP server exposes the Kali tools to any MCP client — see the config snippet in [`src/mcp/mcp-server.js`](src/mcp/mcp-server.js).

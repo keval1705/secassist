@@ -17,6 +17,17 @@ const FETCH_TIMEOUT_MS = 15000;
 
 const MODELS = [
   {
+    id: 'llama3.1-8b-lexi-uncensored',
+    name: 'Llama 3.1 8B Lexi (Uncensored · Hinglish)',
+    bestFor: 'Hindi/Hinglish replies + pentest, no refusals',
+    repo: 'bartowski/Llama-3.1-8B-Lexi-Uncensored-V2-GGUF',
+    file: 'Llama-3.1-8B-Lexi-Uncensored-V2-Q4_K_M.gguf',
+    sizeGb: 4.9,
+    minRamGb: 8,
+    license: 'Llama 3.1 Community',
+    toolCapable: true,   // multilingual + uncensored → best for Hinglish security Q&A
+  },
+  {
     id: 'foundation-sec-8b',
     name: 'Foundation-Sec 1.1 8B (Cisco)',
     bestFor: 'Threat intel, CVE explain, log analysis',

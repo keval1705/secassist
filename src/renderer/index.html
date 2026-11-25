@@ -85,6 +85,12 @@
         <div id="statusText" class="status-text"></div>
       </header>
 
+      <div id="jobBar" class="job-bar hidden">
+        <span class="job-spinner">●</span>
+        <span id="jobBarText">Running…</span>
+        <button id="jobCancelBtn" class="btn btn-danger">Cancel</button>
+      </div>
+
       <section id="dashboardView" class="view"></section>
       <section id="execView" class="view"></section>
       <section id="assetView" class="view"></section>
@@ -99,11 +105,6 @@
       </section>
 
       <footer class="composer">
-        <div id="jobBar" class="job-bar hidden">
-          <span class="job-spinner">●</span>
-          <span id="jobBarText">Running…</span>
-          <button id="jobCancelBtn" class="btn btn-danger">Cancel</button>
-        </div>
         <div id="attachChip" class="attach-chip hidden">
           <span id="attachName"></span>
           <button id="attachClear" class="chip-x" title="Remove file">×</button>

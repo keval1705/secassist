@@ -690,6 +690,7 @@ async function refreshModels() {
   state.models = await api.listModels();
   renderModelSelect();
   renderModelCards();
+  updateModelBadge();
 }
 
 function openModels() {
@@ -905,8 +906,8 @@ el.projectsBtn.addEventListener('click', async () => {
     const entry = await api.createProject(choice.trim());
     setStatus(`Created + switched to project ${entry.slug}`);
   }
-  state.history = [];
-  state.engagement = [];
+  // Clear the on-screen transcript too — the new project starts fresh
+  resetChat();
 });
 
 el.urlBtn.addEventListener('click', async () => {
@@ -1227,12 +1228,25 @@ api.onJobStart((job) => {
   el.jobBarText.textContent = `Running ${job?.tool_name || 'command'} [${job?.risk_level || '?'}] on ${job?.target || ''}`;
   el.jobCancelBtn.disabled = false;
   el.jobBar.classList.remove('hidden');
+  refreshActiveDataView();
 });
 
 api.onJobDone(() => {
   state.activeJobId = null;
   el.jobBar.classList.add('hidden');
+  refreshActiveDataView();
 });
+
+// Re-render whichever data view is open so job/activity counts stay live
+function refreshActiveDataView() {
+  if (state.view === 'exec') {
+    openConsole();
+  } else if (state.view === 'dashboard') {
+    openDashboard();
+  } else if (state.view === 'assets') {
+    openAssets();
+  }
+}
 
 el.jobCancelBtn.addEventListener('click', async () => {
   if (!state.activeJobId) {
@@ -1281,11 +1295,13 @@ async function openThreatIntel() {
     onSearchKb: async (query) => {
       switchView('chat');
       renderToolNote(`Knowledge-base search: ${query}`);
-      const r = await api.ragQuery(query);
+      const hits = await api.ragQuery(query);
       const bubble = addBubble('msg-cmd');
       const pre = document.createElement('pre');
       pre.className = 'cmd-out';
-      pre.textContent = r?.results?.length ? r.results.map((x) => x.text || x).join('\n\n---\n\n').slice(0, 4000) : 'No local knowledge base loaded (add HackTricks/exploit-db in RAG data).';
+      pre.textContent = hits?.length
+        ? hits.map((h) => `### ${h.title || ''}\n${h.text || ''}`).join('\n\n---\n\n').slice(0, 4000)
+        : 'No results in the local knowledge base (add HackTricks/exploit-db in RAG data).';
       bubble.appendChild(pre);
       scrollToBottom();
     },
@@ -1569,7 +1585,13 @@ el.storageBtn.addEventListener('click', async () => {
     onClick: async () => {
       const result = await api.pickDataDir();
       if (!result?.canceled) {
-        setStatus(`Storage set to ${result.dataDir} — restart to use it everywhere.`);
+        await refreshModels();
+        refreshKaliBadge();
+        if (state.view === 'dashboard') {
+          openDashboard();
+        }
+        bubble.remove();
+        setStatus(`Storage set to ${result.dataDir} — models on this drive are now available.`);
       }
     },
   });
@@ -1635,12 +1657,15 @@ el.modelSelect.addEventListener('change', () => { useModel(el.modelSelect.value)
 el.manageModelsBtn.addEventListener('click', openModels);
 el.closeModelsBtn.addEventListener('click', () => el.modelsModal.classList.add('hidden'));
 
-el.newChatBtn.addEventListener('click', () => {
+function resetChat() {
   state.history = [];
   state.engagement = [];
   el.messages.querySelectorAll('.msg').forEach((node) => node.remove());
   el.emptyState.classList.remove('hidden');
-});
+  switchView('chat');
+}
+
+el.newChatBtn.addEventListener('click', resetChat);
 
 el.messages.addEventListener('click', (event) => {
   const copyBtn = event.target.closest('.copy-btn');
@@ -1786,8 +1811,7 @@ async function init() {
     // Keep the basic sysinfo already set
   }
   await refreshModels();
-  updateModelBadge();
-  refreshKaliBadge();
+  await refreshKaliBadge();
   openDashboard();
   if (!state.models.some((model) => model.installed)) {
     openModels();

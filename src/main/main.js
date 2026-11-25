@@ -412,6 +412,16 @@ const recon = require('./recon');
 ipcMain.handle('recon:first', (event, { target }) => recon.firstStep(target));
 ipcMain.handle('recon:next', (event, { target, nmapOutput }) => recon.nextSteps(target, nmapOutput));
 
+ipcMain.handle('doctor:run', () => require('./doctor').diagnose());
+ipcMain.handle('doctor:fixEngine', async () => {
+  try {
+    await engine.ensureEngine({ onProgress: (p) => send('engine:progress', p) });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('data:info', () => ({ dataDir: config.dataDir(), drives: config.listDrives() }));
 ipcMain.handle('data:setDir', (event, { dir }) => {
   engine.stopServer();

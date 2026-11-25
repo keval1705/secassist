@@ -30,6 +30,7 @@ const el = {
   modelSelect: document.getElementById('modelSelect'),
   manageModelsBtn: document.getElementById('manageModelsBtn'),
   settingsBtn: document.getElementById('settingsBtn'),
+  doctorBtn: document.getElementById('doctorBtn'),
   ragBtn: document.getElementById('ragBtn'),
   embedBtn: document.getElementById('embedBtn'),
   storageBtn: document.getElementById('storageBtn'),
@@ -909,6 +910,45 @@ function openSettings() {
 }
 
 el.settingsBtn.addEventListener('click', openSettings);
+
+el.doctorBtn.addEventListener('click', async () => {
+  const checks = await api.runDoctor();
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  const problems = checks.filter((c) => !c.ok).length;
+  head.textContent = problems ? `Self-check — ${problems} issue(s) found` : 'Self-check — all good ✓';
+  bubble.appendChild(head);
+
+  for (const c of checks) {
+    const row = document.createElement('div');
+    row.className = 'drive-row';
+    const label = document.createElement('span');
+    label.innerHTML = `${c.ok ? '✅' : '⚠️'} <b>${c.label}</b> — ${c.detail}`;
+    row.appendChild(label);
+    if (!c.ok && c.fix) {
+      row.appendChild(makeButton({
+        label: c.fixLabel,
+        className: 'btn btn-tool',
+        onClick: async () => {
+          if (c.fix === 'engine') {
+            setStatus('Downloading AI engine…');
+            const r = await api.fixEngine();
+            setStatus(r.ok ? 'Engine installed ✓' : `Failed: ${r.error}`);
+          } else if (c.fix === 'models') {
+            openModels();
+          } else if (c.fix === 'storage') {
+            el.storageBtn.click();
+          } else if (c.fix === 'ssh') {
+            openSettings();
+          }
+        },
+      }));
+    }
+    bubble.appendChild(row);
+  }
+  scrollToBottom();
+});
 
 api.onRagProgress(({ name, doneBytes, totalBytes }) => {
   const pct = totalBytes ? Math.round((doneBytes / totalBytes) * 100) : 0;

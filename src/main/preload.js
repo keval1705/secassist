@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('secassist', {
   reconFirst: (target) => ipcRenderer.invoke('recon:first', { target }),
   reconNext: (target, nmapOutput) => ipcRenderer.invoke('recon:next', { target, nmapOutput }),
   saveReport: (report) => ipcRenderer.invoke('report:save', report),
+  runDoctor: () => ipcRenderer.invoke('doctor:run'),
+  fixEngine: () => ipcRenderer.invoke('doctor:fixEngine'),
   dataInfo: () => ipcRenderer.invoke('data:info'),
   pickDataDir: () => ipcRenderer.invoke('data:pickDir'),
   setDataDir: (dir) => ipcRenderer.invoke('data:setDir', { dir }),

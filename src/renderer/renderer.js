@@ -226,6 +226,15 @@ function addBubble(className) {
   el.emptyState.classList.add('hidden');
   const bubble = document.createElement('div');
   bubble.className = `msg ${className}`;
+  // Dismiss button for tool-output / command panels
+  if (className.includes('msg-cmd') || className.includes('msg-error')) {
+    const close = document.createElement('button');
+    close.className = 'bubble-close';
+    close.textContent = '×';
+    close.title = 'Dismiss';
+    close.addEventListener('click', () => bubble.remove());
+    bubble.appendChild(close);
+  }
   el.messages.appendChild(bubble);
   scrollToBottom();
   return bubble;

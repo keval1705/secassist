@@ -488,3 +488,16 @@ textarea:focus, .model-select:focus { outline: 1px solid var(--accent); }
 .topo-ports { fill: var(--muted); font-size: 11px; text-anchor: middle; font-family: var(--mono); }
 .topo-center + text, text.topo-center-label { fill: var(--accent-ink); font-size: 12px; text-anchor: middle; }
 .topo-legend { display: flex; gap: 16px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+
+/* Thin themed scrollbars (replace the chunky default OS scrollbar) */
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* Dismiss button on tool-output / error bubbles */
+.msg-cmd, .msg-error { position: relative; }
+.bubble-close { position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; line-height: 1; padding: 0; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 15px; }
+.bubble-close:hover { color: var(--danger); border-color: var(--danger); }

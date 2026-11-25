@@ -65,6 +65,29 @@ npm run dist          # current OS
 ```
 CI (`.github/workflows/build.yml`) builds `.exe`, `.dmg`, `.AppImage` and `.deb` on tag push.
 
+## Quick start on Kali (everything on one machine)
+
+Kali already ships with nmap, sqlmap, metasploit, gobuster, etc. — so you only need the app.
+
+**1. Install + launch the app (one line):**
+```bash
+git clone https://github.com/keval1705/secassist && cd secassist && bash setup.sh
+```
+This installs Node.js (if missing) and the app, then opens it. (Pentest tools are skipped — Kali already has them.)
+
+**2. Set up a local SSH key (one line):**
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys && sudo service ssh start
+```
+
+**3. In SecAssist → Kali SSH settings:**
+- Host: `127.0.0.1`
+- User: your Kali username (`whoami`)
+- Private key: `~/.ssh/id_ed25519`
+- Click **Test connection** → then use **Agent (Kali tools)** mode.
+
+That's it — the agent now runs real nmap/sqlmap/metasploit on this machine.
+
 ## Setting up Kali (if you don't have it)
 
 SecAssist runs the actual tools on a Kali Linux box over SSH. If you don't have one:

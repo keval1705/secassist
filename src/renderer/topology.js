@@ -1,3 +1,4 @@
+(function () {
 // Network topology renderer — radial layout from real scan inventory.
 // Vanilla DOM + inline SVG. No frameworks, no innerHTML with data.
 
@@ -215,3 +216,5 @@ function render({ container, inventory, onSelectHost }) {
 }
 
 window.Topology = { render };
+
+})();

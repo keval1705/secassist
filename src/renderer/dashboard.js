@@ -1,3 +1,4 @@
+(function () {
 // Security Operations dashboard — vanilla DOM, no innerHTML with data values
 
 function makeEl(tag, className, text) {
@@ -130,3 +131,5 @@ function render({ container, data, onNavigate }) {
 }
 
 window.Dashboard = { render };
+
+})();

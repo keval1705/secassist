@@ -1,3 +1,4 @@
+(function () {
 // Threat Intelligence view — vanilla DOM, offline. No live reputation lookups (needs an API key).
 
 function makeEl(tag, className, text) {
@@ -173,3 +174,5 @@ function render({ container, techniques, onSearchKb }) {
 }
 
 window.ThreatIntel = { render };
+
+})();

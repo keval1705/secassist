@@ -1,3 +1,4 @@
+(function () {
 // Attack Surface view — vanilla DOM, no innerHTML with parsed (untrusted) tool output
 
 function makeEl(tag, className, text) {
@@ -196,3 +197,5 @@ function render({ container, data, onNavigate }) {
 }
 
 window.AssetView = { render };
+
+})();

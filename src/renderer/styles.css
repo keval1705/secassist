@@ -352,7 +352,7 @@ textarea:focus, .model-select:focus { outline: 1px solid var(--accent); }
 
 /* View switching */
 .view { display: none; }
-.view.view-active { display: block; }
+.view.view-active { display: block; flex: 1; min-height: 0; overflow-y: auto; padding: 20px; }
 
 /* Dashboard */
 .dash-header { margin-bottom: 16px; }

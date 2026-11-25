@@ -6,7 +6,7 @@ const config = require('./config');
 const { MAX_ATTACH_CHARS } = require('./config');
 const rag = require('./rag');
 const { TOOLS } = require('./tools');
-const { MODES } = require('./prompts');
+const { MODES, langReminder } = require('./prompts');
 const engine = require('./engine');
 const models = require('./models');
 const { fetchUrl } = require('./fetchurl');
@@ -495,7 +495,7 @@ ipcMain.handle('chat:send', async (event, { requestId, modelId, modeId, messages
     send('chat:status', { requestId, status: 'Thinking…' });
     // Ground + self-learning: inject RAG references and past lessons for the latest message
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
+    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     await engine.streamChat({
@@ -534,7 +534,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
 
     send('chat:status', { requestId, status: 'Thinking…' });
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [mode.prompt, kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser)]
+    const systemContent = [mode.prompt, kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     const message = await engine.chatOnceStream({

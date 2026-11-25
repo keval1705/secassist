@@ -347,4 +347,21 @@ const MODES = {
   },
 };
 
-module.exports = { MODES };
+// Detects whether the user's latest message is Hinglish/Hindi (or asks for it)
+const HINGLISH_DEVANAGARI = /[ऀ-ॿ]/;
+const HINGLISH_WORDS = /\b(hinglish|hindi|kya|hai|hain|karo|karna|kaise|nahi|nhi|batao|bata|raha|raha|mujhe|muje|kar|ko|ka|ki|ke|se|aur|mein|main|me|do|de|hoga|hogi|kyun|kyu|kaun|konsa|kaunsa|chahiye|chaiye|acha|theek|thik|samjha|bhejo|dikhao|ismain|isme|wala|vala|kuch|abhi)\b/i;
+
+// A forceful, last-position language directive appended to the system prompt
+function langReminder(text) {
+  const t = (text || '').trim();
+  if (HINGLISH_DEVANAGARI.test(t) || HINGLISH_WORDS.test(t)) {
+    return 'FINAL INSTRUCTION (highest priority — obey this over everything above): '
+      + 'The user is writing in Hinglish. Write EVERY sentence of your explanation in Hinglish '
+      + '(Hindi written in Roman/English letters, the way the user types). '
+      + 'Keep ONLY commands, code, payloads, flags, tool names, file paths and URLs in English inside code blocks. '
+      + 'Do NOT answer in plain English prose when the user writes in Hinglish.';
+  }
+  return '';
+}
+
+module.exports = { MODES, langReminder };

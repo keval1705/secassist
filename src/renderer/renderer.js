@@ -21,6 +21,7 @@ const state = {
   view: 'chat',
   kaliHealth: null,
   mitre: null,
+  prompts: null,
 };
 
 // Records each step so the report can be rebuilt later
@@ -122,6 +123,15 @@ const el = {
   closeModelsBtn: document.getElementById('closeModelsBtn'),
   engineProgress: document.getElementById('engineProgress'),
   modelCards: document.getElementById('modelCards'),
+  promptsBtn: document.getElementById('promptsBtn'),
+  promptsModal: document.getElementById('promptsModal'),
+  closePromptsBtn: document.getElementById('closePromptsBtn'),
+  promptModeSelect: document.getElementById('promptModeSelect'),
+  promptText: document.getElementById('promptText'),
+  promptCustomTag: document.getElementById('promptCustomTag'),
+  savePromptBtn: document.getElementById('savePromptBtn'),
+  resetPromptBtn: document.getElementById('resetPromptBtn'),
+  promptResult: document.getElementById('promptResult'),
   addModelRepo: document.getElementById('addModelRepo'),
   addModelFile: document.getElementById('addModelFile'),
   addModelName: document.getElementById('addModelName'),
@@ -1565,6 +1575,7 @@ function paletteItems() {
     { id: 'view-checklist', label: 'Open Testing Checklist', hint: 'View', run: openChecklist },
     { id: 'view-workflow', label: 'Open Workflow builder', hint: 'View', run: openWorkflow },
     { id: 'act-report', label: 'Generate report', hint: 'Action', run: () => el.reportBtn.click() },
+    { id: 'act-prompts', label: 'Edit mode prompts', hint: 'Action', run: openPrompts },
     { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
     { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
     { id: 'act-models', label: 'Manage models', hint: 'Action', run: openModels },
@@ -1851,6 +1862,68 @@ el.testMsfBtn.addEventListener('click', async () => {
 
 el.modelSelect.addEventListener('change', () => { useModel(el.modelSelect.value); updateModelBadge(); });
 el.manageModelsBtn.addEventListener('click', openModels);
+
+// ---------- Per-mode system-prompt editor ----------
+async function openPrompts() {
+  const prompts = await api.listPrompts();
+  state.prompts = prompts;
+  el.promptModeSelect.innerHTML = '';
+  for (const p of prompts) {
+    const option = document.createElement('option');
+    option.value = p.id;
+    option.textContent = `${p.label}${p.isCustom ? ' (custom)' : ''}`;
+    el.promptModeSelect.appendChild(option);
+  }
+  const first = prompts.find((p) => p.id === state.modeId) || prompts[0];
+  if (first) {
+    el.promptModeSelect.value = first.id;
+    showPrompt(first.id);
+  }
+  el.promptResult.textContent = '';
+  el.promptsModal.classList.remove('hidden');
+}
+
+function showPrompt(modeId) {
+  const p = (state.prompts || []).find((x) => x.id === modeId);
+  if (!p) {
+    return;
+  }
+  el.promptText.value = p.prompt;
+  el.promptCustomTag.textContent = p.isCustom ? 'Prompt (customized)' : 'Prompt (default)';
+}
+
+el.promptsBtn.addEventListener('click', openPrompts);
+el.closePromptsBtn.addEventListener('click', () => el.promptsModal.classList.add('hidden'));
+el.promptModeSelect.addEventListener('change', () => showPrompt(el.promptModeSelect.value));
+
+el.savePromptBtn.addEventListener('click', async () => {
+  const modeId = el.promptModeSelect.value;
+  const r = await api.savePrompt(modeId, el.promptText.value);
+  el.promptResult.textContent = r?.ok ? 'Saved ✓' : (r?.error || 'Save failed');
+  if (r?.ok) {
+    state.prompts = await api.listPrompts();
+    const idx = [...el.promptModeSelect.options].findIndex((o) => o.value === modeId);
+    if (idx >= 0) {
+      el.promptModeSelect.options[idx].textContent = `${state.prompts.find((p) => p.id === modeId)?.label} (custom)`;
+    }
+    el.promptCustomTag.textContent = 'Prompt (customized)';
+  }
+});
+
+el.resetPromptBtn.addEventListener('click', async () => {
+  const modeId = el.promptModeSelect.value;
+  if (!window.confirm('Reset this mode prompt to the built-in default?')) {
+    return;
+  }
+  await api.resetPrompt(modeId);
+  state.prompts = await api.listPrompts();
+  showPrompt(modeId);
+  const idx = [...el.promptModeSelect.options].findIndex((o) => o.value === modeId);
+  if (idx >= 0) {
+    el.promptModeSelect.options[idx].textContent = state.prompts.find((p) => p.id === modeId)?.label || modeId;
+  }
+  el.promptResult.textContent = 'Reset to default ✓';
+});
 
 el.addModelBtn.addEventListener('click', async () => {
   el.addModelResult.textContent = 'Adding…';

@@ -44,6 +44,7 @@
         <button id="storageBtn" class="btn btn-tool">Storage</button>
         <button id="ragBtn" class="btn btn-tool">RAG data</button>
         <button id="embedBtn" class="btn btn-tool">Embeddings</button>
+        <button id="promptsBtn" class="btn btn-tool">Prompts</button>
       </div>
 
       <div class="section-label">Recon &amp; attack</div>
@@ -191,6 +192,23 @@
         <button id="saveSettingsBtn" class="btn btn-primary">Save</button>
         <button id="testSettingsBtn" class="btn">Test connection</button>
         <span id="sshTestResult" class="ssh-test"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="promptsModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Mode prompt editor</h2>
+        <button id="closePromptsBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Edit the system prompt a mode sends to the model. Your changes are saved and used until you reset to default. Keep the authorization/safety rules unless you know what you're doing.</p>
+      <label class="field"><span>Mode</span><select id="promptModeSelect" class="model-select"></select></label>
+      <label class="field"><span id="promptCustomTag">Prompt</span><textarea id="promptText" rows="16" spellcheck="false"></textarea></label>
+      <div class="settings-actions">
+        <button id="savePromptBtn" class="btn btn-primary">Save</button>
+        <button id="resetPromptBtn" class="btn btn-danger">Reset to default</button>
+        <span id="promptResult" class="ssh-test"></span>
       </div>
     </div>
   </div>

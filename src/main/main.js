@@ -228,6 +228,17 @@ ipcMain.handle('cve:enrich', (event, { text, product, version }) => {
 // OWASP WSTG methodology checklist
 ipcMain.handle('methodology:list', () => require('./methodology').WSTG);
 
+// Custom per-mode system-prompt editor
+ipcMain.handle('prompts:list', () => require('./promptOverrides').listPrompts());
+ipcMain.handle('prompts:save', (event, { modeId, prompt }) => {
+  try {
+    return require('./promptOverrides').saveOverride({ modeId, prompt });
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('prompts:reset', (event, { modeId }) => require('./promptOverrides').resetOverride(modeId));
+
 // Workflow builder: step templates + command construction
 ipcMain.handle('workflow:templates', () => require('./workflow').STEP_TEMPLATES);
 ipcMain.handle('workflow:build', (event, { template, target }) => require('./workflow').buildCommand({ template, target }));
@@ -623,7 +634,7 @@ ipcMain.handle('chat:send', async (event, { requestId, modelId, modeId, messages
     send('chat:status', { requestId, status: 'Thinking…' });
     // Ground + self-learning: inject RAG references and past lessons for the latest message
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [mode.prompt, kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
+    const systemContent = [require('./promptOverrides').effectivePrompt(modeId), kalitools.note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     await engine.streamChat({
@@ -662,7 +673,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
 
     send('chat:status', { requestId, status: 'Thinking…' });
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [mode.prompt, kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
+    const systemContent = [require('./promptOverrides').effectivePrompt(modeId), kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     const message = await engine.chatOnceStream({

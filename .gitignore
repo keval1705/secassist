@@ -7,3 +7,5 @@ dist/
 secassist-report-*.md
 secassist-report-*.html
 secassist-chat-*.md
+secassist-report-*.csv
+secassist-report-*.pdf

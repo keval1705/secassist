@@ -24,6 +24,8 @@ const DEFAULTS = {
   },
   windowStart: '',     // ISO start of authorized test window (empty = no limit)
   windowEnd: '',
+  vtKey: '',           // VirusTotal API key (user's own) for live reputation
+  abuseKey: '',        // AbuseIPDB API key (user's own)
   msf: {
     host: '',
     port: 55553,
@@ -44,6 +46,8 @@ function normalize(saved) {
     riskPolicy: { ...DEFAULTS.riskPolicy, ...(saved?.riskPolicy || {}) },
     windowStart: saved?.windowStart || '',
     windowEnd: saved?.windowEnd || '',
+    vtKey: saved?.vtKey || '',
+    abuseKey: saved?.abuseKey || '',
     msf: { ...DEFAULTS.msf, ...(saved?.msf || {}) },
   };
 }

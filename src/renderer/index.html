@@ -25,6 +25,7 @@
         <button id="topoBtn" class="btn btn-tool">Topology</button>
         <button id="threatBtn" class="btn btn-tool">Threat Intel</button>
         <button id="checklistBtn" class="btn btn-tool">Checklist</button>
+        <button id="workflowBtn" class="btn btn-tool">Workflow</button>
         <button id="paletteBtn" class="btn btn-tool">⌘ Palette</button>
       </div>
 
@@ -100,6 +101,7 @@
       <section id="topoView" class="view"></section>
       <section id="threatView" class="view"></section>
       <section id="checklistView" class="view"></section>
+      <section id="workflowView" class="view"></section>
 
       <section id="messages" class="messages">
         <div id="emptyState" class="empty">
@@ -170,6 +172,10 @@
       <label class="field field-row"><input id="autoMediumChk" type="checkbox"><span>Auto-run MEDIUM risk (scoped scanning) without asking. HIGH risk (exploit/brute/destructive) ALWAYS needs approval.</span></label>
       <label class="field field-row"><input id="autoRouteChk" type="checkbox"><span>Auto model-router — pick the fastest installed model for chat and the strongest for analysis modes (needs 2+ models; switching reloads the model, which costs a few seconds).</span></label>
 
+      <h3 class="settings-sub">Threat-intel API keys (optional) — your own keys, used only for the Reputation lookup in Threat Intel</h3>
+      <label class="field"><span>VirusTotal API key</span><input id="vtKey" type="password" placeholder="VirusTotal v3 key"></label>
+      <label class="field"><span>AbuseIPDB API key</span><input id="abuseKey" type="password" placeholder="AbuseIPDB key"></label>
+
       <h3 class="settings-sub">Metasploit RPC (optional) — start on Kali: <code>msfrpcd -U msf -P yourpass -p 55553 -S</code> (-S = no SSL)</h3>
       <label class="field"><span>RPC host / IP</span><input id="msfHost" type="text" placeholder="same as Kali IP"></label>
       <label class="field"><span>RPC port</span><input id="msfPort" type="number" value="55553"></label>
@@ -196,6 +202,7 @@
   <script src="assetview.js"></script>
   <script src="topology.js"></script>
   <script src="threatintel.js"></script>
+  <script src="workflowView.js"></script>
   <script src="palette.js"></script>
   <script src="renderer.js"></script>
 </body>

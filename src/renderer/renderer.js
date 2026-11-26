@@ -53,6 +53,7 @@ const el = {
   topoBtn: document.getElementById('topoBtn'),
   threatBtn: document.getElementById('threatBtn'),
   checklistBtn: document.getElementById('checklistBtn'),
+  workflowBtn: document.getElementById('workflowBtn'),
   paletteBtn: document.getElementById('paletteBtn'),
   dashboardView: document.getElementById('dashboardView'),
   execView: document.getElementById('execView'),
@@ -60,6 +61,7 @@ const el = {
   topoView: document.getElementById('topoView'),
   threatView: document.getElementById('threatView'),
   checklistView: document.getElementById('checklistView'),
+  workflowViewEl: document.getElementById('workflowView'),
   messagesView: document.getElementById('messages'),
   kaliBadge: document.getElementById('kaliBadge'),
   kaliBadgeText: document.getElementById('kaliBadgeText'),
@@ -73,6 +75,8 @@ const el = {
   windowEnd: document.getElementById('windowEnd'),
   autoMediumChk: document.getElementById('autoMediumChk'),
   autoRouteChk: document.getElementById('autoRouteChk'),
+  vtKey: document.getElementById('vtKey'),
+  abuseKey: document.getElementById('abuseKey'),
   revshellBtn: document.getElementById('revshellBtn'),
   rulesBtn: document.getElementById('rulesBtn'),
   auditBtn: document.getElementById('auditBtn'),
@@ -987,6 +991,8 @@ async function loadSshSettings() {
   el.scopeBox.value = (settings.scope || []).join('\n');
   el.autoReconChk.checked = Boolean(settings.autoRecon);
   el.autoRouteChk.checked = Boolean(settings.autoRoute);
+  el.vtKey.value = settings.vtKey || '';
+  el.abuseKey.value = settings.abuseKey || '';
   el.allowedPorts.value = (settings.allowedPorts || []).join(',');
   el.allowedTools.value = (settings.allowedTools || []).join(',');
   el.windowStart.value = settings.windowStart || '';
@@ -1332,8 +1338,41 @@ function switchView(name) {
   el.topoView.classList.toggle('view-active', name === 'topology');
   el.threatView.classList.toggle('view-active', name === 'threat');
   el.checklistView.classList.toggle('view-active', name === 'checklist');
+  el.workflowViewEl.classList.toggle('view-active', name === 'workflow');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Workflow builder — runs the chosen step sequence on Kali, step by step
+async function openWorkflow() {
+  switchView('workflow');
+  const templates = await api.workflowTemplates();
+  window.WorkflowView.render({
+    container: el.workflowViewEl,
+    templates,
+    onRun: async ({ target, steps }) => {
+      if (!target || !steps.length) {
+        return;
+      }
+      if (!state.sshReady) {
+        toast('Set up Kali SSH first', 'err');
+        openSettings();
+        return;
+      }
+      switchView('chat');
+      renderToolNote(`▶ Workflow on ${target} — ${steps.length} step(s)`);
+      for (const step of steps) {
+        const command = await api.workflowBuild(step.template, target);
+        const risk = await api.classifyCommand(command);
+        if (!risk.autoRun && !window.confirm(`Workflow step (${step.label}) on ${state.sshTarget}:\n\n${command}`)) {
+          renderToolNote(`⏭ skipped: ${step.label}`);
+          continue;
+        }
+        await execKaliCommand(command);
+      }
+      await runTurn('Summarize the workflow results above: what was found, the top risks, and the next move. Keep it short.');
+    },
+  });
 }
 
 // OWASP WSTG methodology checklist — tested-state remembered per machine
@@ -1414,6 +1453,7 @@ async function openThreatIntel() {
   window.ThreatIntel.render({
     container: el.threatView,
     techniques: state.mitre || [],
+    onReputation: (indicator) => api.repLookup(indicator),
     onSearchKb: async (query) => {
       switchView('chat');
       renderToolNote(`Knowledge-base search: ${query}`);
@@ -1511,6 +1551,7 @@ el.assetsBtn.addEventListener('click', openAssets);
 el.topoBtn.addEventListener('click', openTopology);
 el.threatBtn.addEventListener('click', openThreatIntel);
 el.checklistBtn.addEventListener('click', openChecklist);
+el.workflowBtn.addEventListener('click', openWorkflow);
 el.jobsBtn.addEventListener('click', openConsole);
 
 // Command palette (Ctrl+K) — actions are rebuilt fresh each open
@@ -1522,6 +1563,7 @@ function paletteItems() {
     { id: 'view-topo', label: 'Open Network Topology', hint: 'View', run: openTopology },
     { id: 'view-threat', label: 'Open Threat Intelligence', hint: 'View', run: openThreatIntel },
     { id: 'view-checklist', label: 'Open Testing Checklist', hint: 'View', run: openChecklist },
+    { id: 'view-workflow', label: 'Open Workflow builder', hint: 'View', run: openWorkflow },
     { id: 'act-report', label: 'Generate report', hint: 'Action', run: () => el.reportBtn.click() },
     { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
     { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
@@ -1763,6 +1805,8 @@ el.saveSettingsBtn.addEventListener('click', async () => {
     scope: el.scopeBox.value.split('\n').map((s) => s.trim()).filter(Boolean),
     autoRecon: el.autoReconChk.checked,
     autoRoute: el.autoRouteChk.checked,
+    vtKey: el.vtKey.value.trim(),
+    abuseKey: el.abuseKey.value.trim(),
     allowedPorts: el.allowedPorts.value.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0),
     allowedTools: el.allowedTools.value.split(',').map((s) => s.trim()).filter(Boolean),
     windowStart: el.windowStart.value || '',

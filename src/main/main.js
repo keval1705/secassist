@@ -228,6 +228,16 @@ ipcMain.handle('cve:enrich', (event, { text, product, version }) => {
 // OWASP WSTG methodology checklist
 ipcMain.handle('methodology:list', () => require('./methodology').WSTG);
 
+// Workflow builder: step templates + command construction
+ipcMain.handle('workflow:templates', () => require('./workflow').STEP_TEMPLATES);
+ipcMain.handle('workflow:build', (event, { template, target }) => require('./workflow').buildCommand({ template, target }));
+
+// Live threat-intel reputation (uses the user's own VirusTotal/AbuseIPDB keys)
+ipcMain.handle('rep:lookup', (event, { indicator }) => {
+  const { vtKey, abuseKey } = loadSettings();
+  return require('./reputation').lookup({ indicator, vtKey, abuseKey });
+});
+
 // Build a pentest report (markdown + html + csv) from current jobs/loot findings
 ipcMain.handle('report:generate', (event, { title, operator } = {}) => {
   const reportBuilder = require('./reportBuilder');

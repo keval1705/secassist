@@ -36,7 +36,7 @@ function buildHeader() {
 // Static notice — this is never a verdict, just an availability note
 const REPUTATION_NOTICE = 'Live reputation lookup is unavailable offline — configure a VirusTotal/AbuseIPDB API key in Settings to enable it.';
 
-function buildIocSection(onSearchKb) {
+function buildIocSection(onSearchKb, onReputation) {
   const section = makeEl('div', 'dash-section');
   section.appendChild(makeEl('h2', null, 'Indicator triage'));
 
@@ -47,7 +47,7 @@ function buildIocSection(onSearchKb) {
 
   const result = makeEl('div', 'ti-result');
 
-  // Render the detected type + static notice, offline only
+  // Render the detected type, offline; live reputation only when a key is configured
   function classify() {
     result.replaceChildren();
     const value = input.value.trim();
@@ -55,7 +55,27 @@ function buildIocSection(onSearchKb) {
 
     const type = detectIndicatorType(value);
     result.appendChild(makeEl('div', 'ti-result-type', 'Detected type: ' + type));
-    result.appendChild(makeEl('div', 'ti-result-notice', REPUTATION_NOTICE));
+
+    if (typeof onReputation === 'function') {
+      const repBtn = makeEl('button', 'btn', 'Check live reputation');
+      const repOut = makeEl('div', 'ti-result-notice', '');
+      repBtn.addEventListener('click', async () => {
+        repOut.textContent = 'Looking up…';
+        const r = await onReputation(value);
+        if (!r || r.status === 'needs_key') {
+          repOut.textContent = r?.detail || REPUTATION_NOTICE;
+        } else if (r.status === 'error') {
+          repOut.textContent = 'Lookup failed: ' + (r.detail || 'unknown');
+        } else {
+          repOut.textContent = `Verdict: ${r.verdict?.toUpperCase() || '?'} · ${r.source || ''} · `
+            + `${r.malicious != null ? `malicious ${r.malicious}${r.total ? '/' + r.total : ''}` : ''} ${r.detail || ''}`.trim();
+        }
+      });
+      result.appendChild(repBtn);
+      result.appendChild(repOut);
+    } else {
+      result.appendChild(makeEl('div', 'ti-result-notice', REPUTATION_NOTICE));
+    }
 
     if (typeof onSearchKb === 'function') {
       const kbBtn = makeEl('button', 'btn', 'Search knowledge base for this indicator');
@@ -162,14 +182,14 @@ function buildMitreSection(techniques) {
   return section;
 }
 
-function render({ container, techniques, onSearchKb }) {
+function render({ container, techniques, onSearchKb, onReputation }) {
   if (!container) return;
   container.replaceChildren();
 
   const list = Array.isArray(techniques) ? techniques : [];
 
   container.appendChild(buildHeader());
-  container.appendChild(buildIocSection(onSearchKb));
+  container.appendChild(buildIocSection(onSearchKb, onReputation));
   container.appendChild(buildMitreSection(list));
 }
 

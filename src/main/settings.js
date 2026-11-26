@@ -15,6 +15,7 @@ const DEFAULTS = {
   },
   scope: [],   // allowed targets: IPs, CIDRs, hostnames — empty = unrestricted
   autoRecon: false,   // auto-run read-only recon; offensive/destructive always needs approval
+  autoRoute: false,   // auto-pick fastest/strongest installed model per mode
   allowedPorts: [],   // empty = any port in scope
   allowedTools: [],   // empty = any tool; non-empty = allowlist enforced
   riskPolicy: {
@@ -37,6 +38,7 @@ function normalize(saved) {
     ssh: { ...DEFAULTS.ssh, ...(saved?.ssh || {}) },
     scope: Array.isArray(saved?.scope) ? saved.scope : [],
     autoRecon: Boolean(saved?.autoRecon),
+    autoRoute: Boolean(saved?.autoRoute),
     allowedPorts: Array.isArray(saved?.allowedPorts) ? saved.allowedPorts : [],
     allowedTools: Array.isArray(saved?.allowedTools) ? saved.allowedTools : [],
     riskPolicy: { ...DEFAULTS.riskPolicy, ...(saved?.riskPolicy || {}) },

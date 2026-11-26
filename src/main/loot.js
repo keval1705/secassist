@@ -1,23 +1,55 @@
 const fs = require('fs');
 const path = require('path');
+const { safeStorage } = require('electron');
 const { workDir } = require('./config');
 
 const MAX_LOOT = 1000;
 
-function lootPath() {
+// Encrypted store (OS keychain: DPAPI/Keychain/libsecret); plaintext only as fallback
+function encPath() {
+  return path.join(workDir(), 'loot.enc');
+}
+
+function plainPath() {
   return path.join(workDir(), 'loot.json');
 }
 
-function readAll() {
+function canEncrypt() {
   try {
-    return JSON.parse(fs.readFileSync(lootPath(), 'utf8'));
+    return Boolean(safeStorage?.isEncryptionAvailable?.());
+  } catch (err) {
+    return false;
+  }
+}
+
+function readAll() {
+  // Prefer the encrypted store
+  try {
+    if (canEncrypt() && fs.existsSync(encPath())) {
+      return JSON.parse(safeStorage.decryptString(fs.readFileSync(encPath())));
+    }
+  } catch (err) {
+    // fall through to plaintext
+  }
+  try {
+    return JSON.parse(fs.readFileSync(plainPath(), 'utf8'));
   } catch (err) {
     return [];
   }
 }
 
 function writeAll(list) {
-  fs.writeFileSync(lootPath(), JSON.stringify(list.slice(-MAX_LOOT), null, 2));
+  const data = JSON.stringify(list.slice(-MAX_LOOT), null, 2);
+  if (canEncrypt()) {
+    try {
+      fs.writeFileSync(encPath(), safeStorage.encryptString(data));
+      fs.rmSync(plainPath(), { force: true });   // migrate away from any old plaintext
+      return;
+    } catch (err) {
+      // fall through to plaintext
+    }
+  }
+  fs.writeFileSync(plainPath(), data);
 }
 
 function dedupeKey(item) {

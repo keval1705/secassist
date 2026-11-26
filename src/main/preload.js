@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('secassist', {
   openFile: () => ipcRenderer.invoke('file:open'),
   saveFile: (filePath, content) => ipcRenderer.invoke('file:save', { filePath, content }),
   importScan: () => ipcRenderer.invoke('scan:import'),
+  importReport: () => ipcRenderer.invoke('scan:importReport'),
   captureScreenshot: (url) => ipcRenderer.invoke('shot:capture', { url }),
   fetchUrl: (url) => ipcRenderer.invoke('url:fetch', { url }),
   getSettings: () => ipcRenderer.invoke('settings:get'),

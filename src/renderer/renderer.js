@@ -41,6 +41,7 @@ const el = {
   reconBtn: document.getElementById('reconBtn'),
   osintBtn: document.getElementById('osintBtn'),
   importScanBtn: document.getElementById('importScanBtn'),
+  importReportBtn: document.getElementById('importReportBtn'),
   lootBtn: document.getElementById('lootBtn'),
   jobsBtn: document.getElementById('jobsBtn'),
   jobBar: document.getElementById('jobBar'),
@@ -71,6 +72,7 @@ const el = {
   windowStart: document.getElementById('windowStart'),
   windowEnd: document.getElementById('windowEnd'),
   autoMediumChk: document.getElementById('autoMediumChk'),
+  autoRouteChk: document.getElementById('autoRouteChk'),
   revshellBtn: document.getElementById('revshellBtn'),
   rulesBtn: document.getElementById('rulesBtn'),
   auditBtn: document.getElementById('auditBtn'),
@@ -884,6 +886,19 @@ api.onScheduleResult?.((r) => {
   pre.textContent = r.text || '';
   bubble.append(head, pre);
   scrollToBottom();
+  // Alert on real changes: toast + a desktop notification
+  if (r.changed) {
+    toast(`⚠️ ${r.target}: attack surface changed`, 'err');
+    try {
+      if (Notification?.permission === 'granted') {
+        new Notification('SecAssist — change detected', { body: `${r.target}: new ports/services since last scan` });
+      } else if (Notification?.permission !== 'denied') {
+        Notification.requestPermission();
+      }
+    } catch (err) {
+      // notifications unavailable — toast already shown
+    }
+  }
 });
 
 el.scheduleBtn.addEventListener('click', async () => {
@@ -971,6 +986,7 @@ async function loadSshSettings() {
   el.sshKey.value = ssh.identityFile || '';
   el.scopeBox.value = (settings.scope || []).join('\n');
   el.autoReconChk.checked = Boolean(settings.autoRecon);
+  el.autoRouteChk.checked = Boolean(settings.autoRoute);
   el.allowedPorts.value = (settings.allowedPorts || []).join(',');
   el.allowedTools.value = (settings.allowedTools || []).join(',');
   el.windowStart.value = settings.windowStart || '';
@@ -1156,6 +1172,25 @@ el.importScanBtn.addEventListener('click', async () => {
   state.attachment = { name: scan.name, content: scan.text, kind: 'file', truncated: false };
   showAttachChip('📄', { name: `${scan.name} (${scan.kind})`, truncated: false });
   setStatus(`Imported ${scan.kind} scan — ask a question or switch to Attack Planner`);
+});
+
+el.importReportBtn.addEventListener('click', async () => {
+  setStatus('Pick a Burp Suite or OWASP ZAP export (.xml/.json)…');
+  const r = await api.importReport();
+  if (r?.canceled) {
+    setStatus('');
+    return;
+  }
+  if (!r?.ok) {
+    toast(r?.error || 'Import failed', 'err');
+    setStatus('');
+    return;
+  }
+  toast(`Imported ${r.count} ${r.format.toUpperCase()} finding(s)`, 'ok');
+  setStatus(`Imported ${r.count} findings — open Attack Surface to see them`);
+  if (state.view === 'assets') {
+    openAssets();
+  }
 });
 
 el.reconBtn.addEventListener('click', async () => {
@@ -1727,6 +1762,7 @@ el.saveSettingsBtn.addEventListener('click', async () => {
     },
     scope: el.scopeBox.value.split('\n').map((s) => s.trim()).filter(Boolean),
     autoRecon: el.autoReconChk.checked,
+    autoRoute: el.autoRouteChk.checked,
     allowedPorts: el.allowedPorts.value.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0),
     allowedTools: el.allowedTools.value.split(',').map((s) => s.trim()).filter(Boolean),
     windowStart: el.windowStart.value || '',

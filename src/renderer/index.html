@@ -50,6 +50,7 @@
         <button id="reconBtn" class="btn btn-tool">Recon chain</button>
         <button id="osintBtn" class="btn btn-tool">OSINT</button>
         <button id="importScanBtn" class="btn btn-tool">Import scan</button>
+        <button id="importReportBtn" class="btn btn-tool">Import Burp/ZAP</button>
         <button id="diffBtn" class="btn btn-tool">Diff scans</button>
         <button id="scheduleBtn" class="btn btn-tool">Schedule</button>
         <button id="pivotBtn" class="btn btn-tool">Pivot</button>
@@ -167,6 +168,7 @@
       <label class="field"><span>Test window start (optional, YYYY-MM-DDTHH:MM). Empty = no limit.</span><input id="windowStart" type="datetime-local"></label>
       <label class="field"><span>Test window end (optional).</span><input id="windowEnd" type="datetime-local"></label>
       <label class="field field-row"><input id="autoMediumChk" type="checkbox"><span>Auto-run MEDIUM risk (scoped scanning) without asking. HIGH risk (exploit/brute/destructive) ALWAYS needs approval.</span></label>
+      <label class="field field-row"><input id="autoRouteChk" type="checkbox"><span>Auto model-router — pick the fastest installed model for chat and the strongest for analysis modes (needs 2+ models; switching reloads the model, which costs a few seconds).</span></label>
 
       <h3 class="settings-sub">Metasploit RPC (optional) — start on Kali: <code>msfrpcd -U msf -P yourpass -p 55553 -S</code> (-S = no SSL)</h3>
       <label class="field"><span>RPC host / IP</span><input id="msfHost" type="text" placeholder="same as Kali IP"></label>

@@ -126,6 +126,27 @@ function routeModel({ modeId, requestedId }) {
   return { modelId: toolCapable[0].id, switched: toolCapable[0].id !== requestedId, from: requestedId };
 }
 
+// Auto model-router (opt-in): light modes → smallest installed (fastest), heavy modes → largest (strongest)
+const FAST_MODES = ['chat', 'ctf', 'script'];
+const HEAVY_MODES = ['owasp', 'logs', 'reverse', 'webtarget', 'pentest', 'planner', 'netdevice'];
+
+function pickModel({ modeId, requestedId, autoRoute }) {
+  if (!autoRoute) {
+    return requestedId;
+  }
+  const installed = listModels().filter((m) => m.installed);
+  if (installed.length < 2) {
+    return requestedId;
+  }
+  if (FAST_MODES.includes(modeId)) {
+    return [...installed].sort((a, b) => a.sizeGb - b.sizeGb)[0].id;
+  }
+  if (HEAVY_MODES.includes(modeId)) {
+    return [...installed].sort((a, b) => b.sizeGb - a.sizeGb)[0].id;
+  }
+  return requestedId;
+}
+
 function removeModel(modelId) {
   const model = findModel(modelId);
   fs.rmSync(modelPath(model), { force: true });
@@ -146,4 +167,5 @@ module.exports = {
   removeModel,
   addUserModel,
   removeUserModel,
+  pickModel,
 };

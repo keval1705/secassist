@@ -231,8 +231,7 @@ ipcMain.handle('methodology:list', () => require('./methodology').WSTG);
 // Build a pentest report (markdown + html + csv) from current jobs/loot findings
 ipcMain.handle('report:generate', (event, { title, operator } = {}) => {
   const reportBuilder = require('./reportBuilder');
-  const assets = require('./assets');
-  const inventory = assets.aggregate(jobs.listJobs(500));
+  const { assets, inventory } = gatherInventory();
   const findings = inventory.vulns.map((v) => ({
     title: v.title,
     severity: v.severity,
@@ -260,12 +259,55 @@ ipcMain.handle('report:generate', (event, { title, operator } = {}) => {
   };
 });
 
-// Attack-surface inventory aggregated from executed jobs (no external data)
-ipcMain.handle('assets:get', () => {
+// Findings imported from Burp/ZAP exports, stored alongside the project data
+function importedFindingsPath() {
+  return path.join(config.workDir(), 'imported-findings.json');
+}
+
+function readImportedFindings() {
+  try {
+    return JSON.parse(fs.readFileSync(importedFindingsPath(), 'utf8'));
+  } catch (err) {
+    return [];
+  }
+}
+
+// Aggregate from jobs, then merge any imported Burp/ZAP findings
+function gatherInventory() {
   const assets = require('./assets');
-  const allJobs = jobs.listJobs(500);
-  const inventory = assets.aggregate(allJobs);
+  const inventory = assets.aggregate(jobs.listJobs(500));
+  const imported = readImportedFindings();
+  if (imported.length) {
+    inventory.vulns = inventory.vulns.concat(imported);
+  }
+  return { assets, inventory };
+}
+
+// Attack-surface inventory aggregated from executed jobs + imported findings
+ipcMain.handle('assets:get', () => {
+  const { assets, inventory } = gatherInventory();
   return { inventory, summary: assets.summary(inventory) };
+});
+
+// Import a Burp Suite or OWASP ZAP export → parse → store findings
+ipcMain.handle('scan:importReport', async () => {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import a Burp Suite or OWASP ZAP export',
+    filters: [{ name: 'Scan export', extensions: ['xml', 'json'] }],
+    properties: ['openFile'],
+  });
+  if (picked.canceled || !picked.filePaths?.length) {
+    return { canceled: true };
+  }
+  const content = fs.readFileSync(picked.filePaths[0], 'utf8');
+  const parsed = require('./burpImport').detectAndParse(content);
+  if (parsed.format === 'unknown' || !parsed.findings.length) {
+    return { ok: false, format: parsed.format, error: 'Not a recognized Burp/ZAP export, or no findings' };
+  }
+  const existing = readImportedFindings();
+  const merged = existing.concat(parsed.findings).slice(-2000);
+  fs.writeFileSync(importedFindingsPath(), JSON.stringify(merged, null, 2));
+  return { ok: true, format: parsed.format, count: parsed.findings.length, total: merged.length };
 });
 
 // Connection health + tool count for the dashboard / connection panel
@@ -549,7 +591,9 @@ ipcMain.handle('data:pickDir', async () => {
 });
 
 ipcMain.handle('chat:send', async (event, { requestId, modelId, modeId, messages }) => {
-  const model = models.findModel(modelId);
+  // Auto model-router (opt-in): swap to a faster/stronger installed model for this mode
+  const routedId = models.pickModel({ modeId, requestedId: modelId, autoRoute: loadSettings().autoRoute });
+  const model = models.findModel(routedId);
   const mode = MODES[modeId] || MODES.chat;
   const controller = new AbortController();
   activeChats.set(requestId, controller);

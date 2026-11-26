@@ -74,7 +74,7 @@ function buildStatRow(summary) {
   return row;
 }
 
-function buildFinding(vuln) {
+function buildFinding(vuln, onSetStatus) {
   const item = vuln || {};
   const sev = severityKey(item.severity);
 
@@ -92,6 +92,23 @@ function buildFinding(vuln) {
   meta.appendChild(makeEl('span', 'asset-finding-confidence', 'Confidence: ' + (item.confidence || 'unknown')));
   finding.appendChild(meta);
 
+  // Status + triage buttons (open / false positive / fixed), saved per finding
+  if (typeof onSetStatus === 'function' && item.sig) {
+    const row = makeEl('div', 'finding-status-row');
+    const chip = makeEl('span', 'chip status-' + (item.status || 'open'), (item.status || 'open').replace('_', ' '));
+    row.appendChild(chip);
+    [['open', 'Open'], ['false_positive', 'False positive'], ['fixed', 'Fixed']].forEach(function (pair) {
+      const b = makeEl('button', 'btn finding-status-btn', pair[1]);
+      b.addEventListener('click', function () {
+        onSetStatus(item.sig, pair[0]);
+        chip.textContent = pair[0].replace('_', ' ');
+        chip.className = 'chip status-' + pair[0];
+      });
+      row.appendChild(b);
+    });
+    finding.appendChild(row);
+  }
+
   if (item.evidence) {
     finding.appendChild(makeEl('pre', 'exec-out', truncate(item.evidence, 300)));
   }
@@ -99,7 +116,7 @@ function buildFinding(vuln) {
   return finding;
 }
 
-function buildFindingsSection(vulns) {
+function buildFindingsSection(vulns, onSetStatus) {
   const section = makeEl('div', 'dash-section');
   section.appendChild(makeEl('h2', null, 'Findings by severity'));
 
@@ -110,7 +127,7 @@ function buildFindingsSection(vulns) {
 
   const ordered = vulns.slice().sort((a, b) => severityRank(a && a.severity) - severityRank(b && b.severity));
   for (let i = 0; i < ordered.length; i++) {
-    section.appendChild(buildFinding(ordered[i]));
+    section.appendChild(buildFinding(ordered[i], onSetStatus));
   }
 
   return section;
@@ -171,7 +188,7 @@ function buildSubdomainsSection(subdomains) {
   return section;
 }
 
-function render({ container, data, onNavigate }) {
+function render({ container, data, onNavigate, onSetStatus }) {
   if (!container) return;
   container.replaceChildren();
 
@@ -184,7 +201,7 @@ function render({ container, data, onNavigate }) {
 
   container.appendChild(buildHeader());
   container.appendChild(buildStatRow(summary));
-  container.appendChild(buildFindingsSection(vulns));
+  container.appendChild(buildFindingsSection(vulns, onSetStatus));
   container.appendChild(buildHostsSection(hosts));
 
   // Subdomains section only when non-empty

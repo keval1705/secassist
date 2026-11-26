@@ -234,6 +234,28 @@ ipcMain.handle('cis:list', () => require('./cis').CIS);
 // Payload library (authorized test payloads)
 ipcMain.handle('payloads:list', () => require('./payloads').PAYLOADS);
 
+// Common Kali wordlist paths
+ipcMain.handle('wordlists:list', () => require('./wordlists').WORDLISTS);
+
+// Evidence gallery: screenshots captured for this project (returned as data URLs for CSP)
+ipcMain.handle('evidence:list', () => {
+  const dir = path.join(config.workDir(), 'screenshots');
+  try {
+    const files = fs.readdirSync(dir).filter((f) => /\.png$/i.test(f));
+    const stat = (f) => fs.statSync(path.join(dir, f)).mtimeMs;
+    return files
+      .sort((a, b) => stat(b) - stat(a))
+      .slice(0, 60)
+      .map((f) => ({
+        name: f,
+        at: new Date(stat(f)).toISOString(),
+        dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(dir, f)).toString('base64')}`,
+      }));
+  } catch (err) {
+    return [];
+  }
+});
+
 // CVSS v3.1 base score calculator
 ipcMain.handle('cvss:score', (event, metrics) => require('./cvss').score(metrics || {}));
 ipcMain.handle('cvss:metrics', () => require('./cvss').METRICS);
@@ -283,7 +305,8 @@ ipcMain.handle('rep:lookup', (event, { indicator }) => {
 ipcMain.handle('report:generate', (event, { title, operator } = {}) => {
   const reportBuilder = require('./reportBuilder');
   const { assets, inventory } = gatherInventory();
-  const findings = inventory.vulns.map((v) => ({
+  // False-positives are excluded from the report
+  const findings = inventory.vulns.filter((v) => v.status !== 'false_positive').map((v) => ({
     title: v.title,
     severity: v.severity,
     confidence: v.confidence,
@@ -323,7 +346,24 @@ function readImportedFindings() {
   }
 }
 
-// Aggregate from jobs, then merge any imported Burp/ZAP findings
+// A stable signature for a finding, used to remember its status across scans
+function findingSig(v) {
+  return `${v?.severity || ''}|${v?.cve || v?.title || ''}|${v?.asset || ''}`;
+}
+
+function findingStatusPath() {
+  return path.join(config.workDir(), 'finding-status.json');
+}
+
+function readFindingStatus() {
+  try {
+    return JSON.parse(fs.readFileSync(findingStatusPath(), 'utf8'));
+  } catch (err) {
+    return {};
+  }
+}
+
+// Aggregate from jobs, merge imported Burp/ZAP findings, attach saved status
 function gatherInventory() {
   const assets = require('./assets');
   const inventory = assets.aggregate(jobs.listJobs(500));
@@ -331,8 +371,78 @@ function gatherInventory() {
   if (imported.length) {
     inventory.vulns = inventory.vulns.concat(imported);
   }
+  const statusMap = readFindingStatus();
+  inventory.vulns = inventory.vulns.map((v) => ({ ...v, sig: findingSig(v), status: statusMap[findingSig(v)] || 'open' }));
   return { assets, inventory };
 }
+
+// Assessment snapshots for progress comparison
+function snapshotsPath() {
+  return path.join(config.workDir(), 'snapshots.json');
+}
+function readSnapshots() {
+  try {
+    return JSON.parse(fs.readFileSync(snapshotsPath(), 'utf8'));
+  } catch (err) {
+    return [];
+  }
+}
+function snapshotOf(inventory) {
+  return {
+    at: new Date().toISOString(),
+    hosts: inventory.hosts.map((h) => h.host),
+    vulns: inventory.vulns.filter((v) => v.status !== 'false_positive').map((v) => ({ sig: v.sig, title: v.title, severity: v.severity, asset: v.asset })),
+  };
+}
+ipcMain.handle('snapshot:save', () => {
+  const { inventory } = gatherInventory();
+  const list = readSnapshots();
+  list.push(snapshotOf(inventory));
+  try {
+    fs.writeFileSync(snapshotsPath(), JSON.stringify(list.slice(-50), null, 2));
+    return { ok: true, count: list.length };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+// Diff the latest saved snapshot vs the current state
+ipcMain.handle('snapshot:diff', () => {
+  const list = readSnapshots();
+  if (!list.length) {
+    return { ok: false, error: 'No saved snapshot yet — save one first' };
+  }
+  const prev = list[list.length - 1];
+  const { inventory } = gatherInventory();
+  const now = snapshotOf(inventory);
+  const prevVuln = new Set(prev.vulns.map((v) => v.sig));
+  const nowVuln = new Set(now.vulns.map((v) => v.sig));
+  const prevHost = new Set(prev.hosts);
+  const nowHost = new Set(now.hosts);
+  return {
+    ok: true,
+    since: prev.at,
+    newVulns: now.vulns.filter((v) => !prevVuln.has(v.sig)),
+    goneVulns: prev.vulns.filter((v) => !nowVuln.has(v.sig)),
+    newHosts: now.hosts.filter((h) => !prevHost.has(h)),
+    goneHosts: prev.hosts.filter((h) => !nowHost.has(h)),
+  };
+});
+
+// Mark a finding open / false_positive / fixed
+ipcMain.handle('finding:setStatus', (event, { sig, status }) => {
+  const map = readFindingStatus();
+  if (status === 'open') {
+    delete map[sig];
+  } else {
+    map[sig] = status;
+  }
+  try {
+    fs.writeFileSync(findingStatusPath(), JSON.stringify(map, null, 2));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 // Attack-surface inventory aggregated from executed jobs + imported findings
 ipcMain.handle('assets:get', () => {

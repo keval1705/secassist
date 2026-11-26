@@ -48,6 +48,9 @@ const el = {
   payloadsBtn: document.getElementById('payloadsBtn'),
   cvssBtn: document.getElementById('cvssBtn'),
   hardeningBtn: document.getElementById('hardeningBtn'),
+  compareBtn: document.getElementById('compareBtn'),
+  evidenceBtn: document.getElementById('evidenceBtn'),
+  evidenceViewEl: document.getElementById('evidenceView'),
   payloadView: document.getElementById('payloadView'),
   cvssModal: document.getElementById('cvssModal'),
   closeCvssBtn: document.getElementById('closeCvssBtn'),
@@ -60,8 +63,10 @@ const el = {
   consoleBtn: document.getElementById('consoleBtn'),
   assetsBtn: document.getElementById('assetsBtn'),
   topoBtn: document.getElementById('topoBtn'),
+  attackPathBtn: document.getElementById('attackPathBtn'),
   threatBtn: document.getElementById('threatBtn'),
   checklistBtn: document.getElementById('checklistBtn'),
+  attackPathViewEl: document.getElementById('attackPathView'),
   workflowBtn: document.getElementById('workflowBtn'),
   paletteBtn: document.getElementById('paletteBtn'),
   dashboardView: document.getElementById('dashboardView'),
@@ -1364,8 +1369,52 @@ function switchView(name) {
   el.checklistView.classList.toggle('view-active', name === 'checklist');
   el.workflowViewEl.classList.toggle('view-active', name === 'workflow');
   el.payloadView.classList.toggle('view-active', name === 'payloads');
+  el.attackPathViewEl.classList.toggle('view-active', name === 'attackpath');
+  el.evidenceViewEl.classList.toggle('view-active', name === 'evidence');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Evidence gallery — screenshots captured for this project
+async function openEvidence() {
+  switchView('evidence');
+  const shots = await api.listEvidence();
+  el.evidenceViewEl.replaceChildren();
+  const header = document.createElement('div');
+  header.className = 'dash-header';
+  const h1 = document.createElement('h1');
+  h1.textContent = 'Evidence';
+  const sub = document.createElement('p');
+  sub.className = 'dash-sub';
+  sub.textContent = `${shots.length} screenshot(s) — captured with the 📷 button.`;
+  header.append(h1, sub);
+  el.evidenceViewEl.appendChild(header);
+  if (!shots.length) {
+    el.evidenceViewEl.appendChild(Object.assign(document.createElement('div'), { className: 'empty-state', textContent: 'No screenshots yet. Use the 📷 button on a URL to capture proof.' }));
+    return;
+  }
+  const grid = document.createElement('div');
+  grid.className = 'evidence-grid';
+  for (const s of shots) {
+    const card = document.createElement('div');
+    card.className = 'evidence-card';
+    const img = document.createElement('img');
+    img.src = s.dataUrl;
+    img.loading = 'lazy';
+    const cap = document.createElement('div');
+    cap.className = 'evidence-cap';
+    cap.textContent = `${s.name} · ${s.at.slice(0, 16).replace('T', ' ')}`;
+    card.append(img, cap);
+    grid.appendChild(card);
+  }
+  el.evidenceViewEl.appendChild(grid);
+}
+
+// Attack-path graph from the current inventory
+async function openAttackPath() {
+  switchView('attackpath');
+  const { inventory } = await api.getAssets();
+  window.AttackPath.render({ container: el.attackPathViewEl, inventory });
 }
 
 // Payload library — categories + copy-to-clipboard
@@ -1404,6 +1453,42 @@ async function openPayloads() {
       copy.textContent = 'Copy';
       copy.addEventListener('click', () => {
         navigator.clipboard.writeText(p.payload).then(() => {
+          copy.textContent = 'Copied';
+          setTimeout(() => { copy.textContent = 'Copy'; }, 1000);
+        });
+      });
+      row.append(code, label, copy);
+      section.appendChild(row);
+    }
+    el.payloadView.appendChild(section);
+  }
+
+  // Wordlist quick-picker — common Kali paths, copy into commands
+  const wordlists = await api.getWordlists();
+  const wlCats = [...new Set(wordlists.map((w) => w.category))];
+  const wlHead = document.createElement('h2');
+  wlHead.textContent = '— Wordlists —';
+  el.payloadView.appendChild(wlHead);
+  for (const cat of wlCats) {
+    const section = document.createElement('div');
+    section.className = 'dash-section';
+    const ch = document.createElement('h2');
+    ch.textContent = `Wordlists: ${cat}`;
+    section.appendChild(ch);
+    for (const w of wordlists.filter((x) => x.category === cat)) {
+      const row = document.createElement('div');
+      row.className = 'payload-row';
+      const code = document.createElement('code');
+      code.className = 'payload-code';
+      code.textContent = w.path;
+      const label = document.createElement('span');
+      label.className = 'payload-note';
+      label.textContent = `${w.name}${w.note ? ' — ' + w.note : ''}`;
+      const copy = document.createElement('button');
+      copy.className = 'btn payload-copy';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(w.path).then(() => {
           copy.textContent = 'Copied';
           setTimeout(() => { copy.textContent = 'Copy'; }, 1000);
         });
@@ -1597,6 +1682,7 @@ async function openAssets() {
     container: el.assetView,
     data: { inventory, summary },
     onNavigate: (view) => { if (view === 'console') { openConsole(); } },
+    onSetStatus: (sig, status) => api.setFindingStatus(sig, status),
   });
 }
 
@@ -1668,12 +1754,49 @@ el.dashboardBtn.addEventListener('click', openDashboard);
 el.consoleBtn.addEventListener('click', openConsole);
 el.assetsBtn.addEventListener('click', openAssets);
 el.topoBtn.addEventListener('click', openTopology);
+el.attackPathBtn.addEventListener('click', openAttackPath);
+el.evidenceBtn.addEventListener('click', openEvidence);
 el.threatBtn.addEventListener('click', openThreatIntel);
 el.checklistBtn.addEventListener('click', openChecklist);
 el.workflowBtn.addEventListener('click', openWorkflow);
 el.payloadsBtn.addEventListener('click', openPayloads);
 el.cvssBtn.addEventListener('click', openCvss);
 el.hardeningBtn.addEventListener('click', openHardening);
+
+// Compare current findings/hosts vs the last saved snapshot
+el.compareBtn.addEventListener('click', async () => {
+  const bubble = addBubble('msg-cmd');
+  const head = document.createElement('div');
+  head.className = 'cmd-head';
+  head.textContent = 'Assessment compare';
+  bubble.appendChild(head);
+  const d = await api.diffSnapshot();
+  const pre = document.createElement('pre');
+  pre.className = 'cmd-out';
+  if (!d.ok) {
+    pre.textContent = d.error;
+  } else {
+    const lines = [`Since last snapshot (${d.since?.slice(0, 16).replace('T', ' ')}):`, ''];
+    lines.push(`NEW findings (${d.newVulns.length}):`);
+    lines.push(d.newVulns.length ? d.newVulns.map((v) => `+ [${v.severity}] ${v.title} @ ${v.asset}`).join('\n') : '  (none)');
+    lines.push('', `RESOLVED/gone findings (${d.goneVulns.length}):`);
+    lines.push(d.goneVulns.length ? d.goneVulns.map((v) => `- [${v.severity}] ${v.title} @ ${v.asset}`).join('\n') : '  (none)');
+    lines.push('', `NEW hosts: ${d.newHosts.join(', ') || '(none)'}`);
+    lines.push(`Gone hosts: ${d.goneHosts.join(', ') || '(none)'}`);
+    pre.textContent = lines.join('\n');
+  }
+  bubble.appendChild(pre);
+  const saveBtn = makeButton({
+    label: 'Save snapshot now',
+    className: 'btn',
+    onClick: async () => {
+      const r = await api.saveSnapshot();
+      toast(r?.ok ? `Snapshot saved (#${r.count})` : 'Save failed', r?.ok ? 'ok' : 'err');
+    },
+  });
+  bubble.appendChild(saveBtn);
+  scrollToBottom();
+});
 el.closeCvssBtn.addEventListener('click', () => el.cvssModal.classList.add('hidden'));
 el.jobsBtn.addEventListener('click', openConsole);
 
@@ -1684,12 +1807,15 @@ function paletteItems() {
     { id: 'view-console', label: 'Open Execution Console', hint: 'View', run: openConsole },
     { id: 'view-assets', label: 'Open Attack Surface', hint: 'View', run: openAssets },
     { id: 'view-topo', label: 'Open Network Topology', hint: 'View', run: openTopology },
+    { id: 'view-attackpath', label: 'Open Attack Path graph', hint: 'View', run: openAttackPath },
     { id: 'view-threat', label: 'Open Threat Intelligence', hint: 'View', run: openThreatIntel },
     { id: 'view-checklist', label: 'Open Testing Checklist', hint: 'View', run: openChecklist },
     { id: 'view-workflow', label: 'Open Workflow builder', hint: 'View', run: openWorkflow },
     { id: 'view-payloads', label: 'Open Payload library', hint: 'View', run: openPayloads },
     { id: 'view-hardening', label: 'Open Hardening checklist', hint: 'View', run: openHardening },
     { id: 'act-cvss', label: 'CVSS calculator', hint: 'Action', run: openCvss },
+    { id: 'view-evidence', label: 'Open Evidence gallery', hint: 'View', run: openEvidence },
+    { id: 'act-compare', label: 'Compare assessment snapshot', hint: 'Action', run: () => el.compareBtn.click() },
     { id: 'act-report', label: 'Generate report', hint: 'Action', run: () => el.reportBtn.click() },
     { id: 'act-prompts', label: 'Edit mode prompts', hint: 'Action', run: openPrompts },
     { id: 'act-notes', label: 'Open engagement notes', hint: 'Action', run: openNotes },

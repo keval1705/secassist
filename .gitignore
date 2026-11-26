@@ -4,3 +4,6 @@ dist/
 *.part
 
 .node/
+secassist-report-*.md
+secassist-report-*.html
+secassist-chat-*.md

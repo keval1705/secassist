@@ -503,3 +503,22 @@ textarea:focus, .model-select:focus { outline: 1px solid var(--accent); }
 .msg-cmd, .msg-error { position: relative; }
 .bubble-close { position: absolute; top: 6px; right: 8px; width: 22px; height: 22px; line-height: 1; padding: 0; background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 15px; }
 .bubble-close:hover { color: var(--danger); border-color: var(--danger); }
+
+/* ===== Light theme (toggle) — overrides the dark custom properties ===== */
+body.theme-light {
+  --bg: #eef1f6;
+  --panel: #ffffff;
+  --panel-2: #f4f6fa;
+  --border: #d4dae3;
+  --text: #1a2230;
+  --muted: #5a6880;
+  --accent: #e23047;
+  --accent-ink: #ffffff;
+  --ok: #1a9e6a;
+  --danger: #d23b3b;
+  --warn: #c98a0f;
+  --code-bg: #f1f3f7;
+}
+body.theme-light .topbar,
+body.theme-light .sidebar { background: var(--panel); }
+#themeBtn { background: var(--panel-2); border-color: var(--border); color: var(--text); cursor: pointer; }

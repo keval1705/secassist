@@ -62,6 +62,7 @@ const el = {
   kaliBadgeText: document.getElementById('kaliBadgeText'),
   modelBadge: document.getElementById('modelBadge'),
   modelBadgeText: document.getElementById('modelBadgeText'),
+  themeBtn: document.getElementById('themeBtn'),
   toastWrap: document.getElementById('toastWrap'),
   allowedPorts: document.getElementById('allowedPorts'),
   allowedTools: document.getElementById('allowedTools'),
@@ -1425,6 +1426,32 @@ function paletteItems() {
   return items;
 }
 window.Palette.init({ getItems: paletteItems });
+// Light / dark theme toggle, remembered per machine
+function applyTheme(theme) {
+  const light = theme === 'light';
+  document.body.classList.toggle('theme-light', light);
+  el.themeBtn.textContent = light ? '☀ Light' : '🌙 Dark';
+  try {
+    localStorage.setItem('secassist-theme', light ? 'light' : 'dark');
+  } catch (err) {
+    // ignore storage failures
+  }
+}
+
+el.themeBtn.addEventListener('click', () => {
+  applyTheme(document.body.classList.contains('theme-light') ? 'dark' : 'light');
+});
+
+(() => {
+  let saved = 'dark';
+  try {
+    saved = localStorage.getItem('secassist-theme') || 'dark';
+  } catch (err) {
+    // ignore
+  }
+  applyTheme(saved);
+})();
+
 el.paletteBtn.addEventListener('click', () => {
   const ev = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true });
   document.dispatchEvent(ev);

@@ -145,6 +145,16 @@ const el = {
   savePromptBtn: document.getElementById('savePromptBtn'),
   resetPromptBtn: document.getElementById('resetPromptBtn'),
   promptResult: document.getElementById('promptResult'),
+  mcpBtn: document.getElementById('mcpBtn'),
+  mcpModal: document.getElementById('mcpModal'),
+  closeMcpBtn: document.getElementById('closeMcpBtn'),
+  mcpList: document.getElementById('mcpList'),
+  mcpName: document.getElementById('mcpName'),
+  mcpCommand: document.getElementById('mcpCommand'),
+  mcpArgs: document.getElementById('mcpArgs'),
+  mcpSaveBtn: document.getElementById('mcpSaveBtn'),
+  mcpReconnectBtn: document.getElementById('mcpReconnectBtn'),
+  mcpResult: document.getElementById('mcpResult'),
   notesBtn: document.getElementById('notesBtn'),
   notesModal: document.getElementById('notesModal'),
   closeNotesBtn: document.getElementById('closeNotesBtn'),
@@ -573,6 +583,14 @@ async function runToolCall(call) {
       return 'No results in the offline knowledge base.';
     }
     return hits.map((h) => `### ${h.title}\n${h.text}`).join('\n\n').slice(0, 6000);
+  }
+
+  // External MCP-server tool (mcp:<server>:<tool>)
+  if (name?.startsWith('mcp:')) {
+    renderToolNote(`🔌 MCP ${name}`);
+    const r = await api.mcpCall(name, args);
+    logEngage({ type: 'mcp', tool: name });
+    return r?.ok ? (r.output || '(no output)').slice(0, 6000) : `MCP error: ${r?.error || 'failed'}`;
   }
 
   return `Unknown tool: ${name}`;
@@ -2142,6 +2160,59 @@ async function openNotes() {
   el.notesResult.textContent = '';
   el.notesModal.classList.remove('hidden');
 }
+// ---------- External MCP servers ----------
+async function openMcp() {
+  const status = await api.mcpStatus();
+  el.mcpList.replaceChildren();
+  const connected = new Set(status.connected);
+  const toolsBy = {};
+  for (const t of status.tools) {
+    toolsBy[t.server] = (toolsBy[t.server] || 0) + 1;
+  }
+  if (!status.configured.length) {
+    el.mcpList.appendChild(Object.assign(document.createElement('div'), { className: 'empty-state', textContent: 'No MCP servers yet. Add one below (e.g. Semgrep).' }));
+  }
+  for (const name of status.configured) {
+    const row = document.createElement('div');
+    row.className = 'drive-row';
+    const label = document.createElement('span');
+    const ok = connected.has(name);
+    label.innerHTML = `<b>${name}</b> — ${ok ? `<span style="color:var(--ok)">connected · ${toolsBy[name] || 0} tools</span>` : '<span style="color:var(--danger)">not connected</span>'}`;
+    const rm = makeButton({
+      label: 'Remove',
+      className: 'btn btn-danger',
+      onClick: async () => { await api.mcpRemoveServer(name); openMcp(); },
+    });
+    row.append(label, rm);
+    el.mcpList.appendChild(row);
+  }
+  el.mcpResult.textContent = '';
+  el.mcpModal.classList.remove('hidden');
+}
+el.mcpBtn.addEventListener('click', openMcp);
+el.closeMcpBtn.addEventListener('click', () => el.mcpModal.classList.add('hidden'));
+el.mcpReconnectBtn.addEventListener('click', async () => {
+  el.mcpResult.textContent = 'Connecting…';
+  await api.mcpConnect();
+  openMcp();
+});
+el.mcpSaveBtn.addEventListener('click', async () => {
+  const name = el.mcpName.value.trim();
+  const command = el.mcpCommand.value.trim();
+  if (!name || !command) {
+    el.mcpResult.textContent = 'Name + command required';
+    return;
+  }
+  el.mcpResult.textContent = 'Connecting…';
+  const args = el.mcpArgs.value.trim() ? el.mcpArgs.value.trim().split(/\s+/) : [];
+  const r = await api.mcpSaveServer({ name, command, args });
+  el.mcpResult.textContent = r?.ok ? `Connected — ${r.toolCount} tools` : `Failed: ${(r?.error || '').slice(0, 80)}`;
+  el.mcpName.value = '';
+  el.mcpCommand.value = '';
+  el.mcpArgs.value = '';
+  openMcp();
+});
+
 el.notesBtn.addEventListener('click', openNotes);
 el.closeNotesBtn.addEventListener('click', () => el.notesModal.classList.add('hidden'));
 el.saveNotesBtn.addEventListener('click', async () => {

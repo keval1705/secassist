@@ -212,6 +212,30 @@ ipcMain.handle('cmd:risklevel', (event, { command }) => {
   return { ...rl, needsApproval: risklevel.requiresApproval({ level: rl.level, policy: riskPolicy }) };
 });
 
+const mcpClient = require('./mcpClient');
+ipcMain.handle('mcp:status', () => mcpClient.status());
+ipcMain.handle('mcp:connect', () => mcpClient.connectConfigured());
+ipcMain.handle('mcp:saveServer', async (event, { name, command, args, env }) => {
+  const settings = loadSettings();
+  const list = (settings.mcpServers || []).filter((s) => s.name !== name);
+  list.push({ name, command, args: args || [], env: env || {} });
+  saveSettings({ ...settings, mcpServers: list });
+  return mcpClient.connectServer({ name, command, args, env });
+});
+ipcMain.handle('mcp:removeServer', async (event, { name }) => {
+  const settings = loadSettings();
+  saveSettings({ ...settings, mcpServers: (settings.mcpServers || []).filter((s) => s.name !== name) });
+  await mcpClient.disconnectServer(name);
+  return { ok: true };
+});
+ipcMain.handle('mcp:call', (event, { fullName, args }) => {
+  const parsed = mcpClient.parseToolName(fullName);
+  if (!parsed) {
+    return { ok: false, error: `Bad MCP tool name: ${fullName}` };
+  }
+  return mcpClient.callTool({ server: parsed.server, name: parsed.name, args });
+});
+
 const jobs = require('./jobs');
 ipcMain.handle('jobs:list', (event, { limit } = {}) => jobs.listJobs(limit || 100));
 ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
@@ -813,7 +837,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
 
     send('chat:status', { requestId, status: 'Thinking…' });
     const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-    const systemContent = [require('./promptOverrides').effectivePrompt(modeId), kalitools.note(), require('./toolinstall').note(), loot.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
+    const systemContent = [require('./promptOverrides').effectivePrompt(modeId), kalitools.note(), require('./toolinstall').note(), loot.note(), mcpClient.note(), rag.ragNote(lastUser), lessons.lessonsNote(lastUser), langReminder(lastUser)]
       .filter(Boolean)
       .join('\n\n');
     const message = await engine.chatOnceStream({
@@ -837,6 +861,7 @@ ipcMain.handle('chat:once', async (event, { requestId, modelId, modeId, messages
 app.whenReady().then(() => {
   config.initDataDir();   // first run → pick the largest drive, then remember it
   createWindow();
+  mcpClient.connectConfigured().catch(() => {});   // bring up any configured MCP servers
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();

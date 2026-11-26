@@ -26,6 +26,7 @@ const DEFAULTS = {
   windowEnd: '',
   vtKey: '',           // VirusTotal API key (user's own) for live reputation
   abuseKey: '',        // AbuseIPDB API key (user's own)
+  mcpServers: [],      // external MCP servers: [{ name, command, args:[], env:{} }]
   msf: {
     host: '',
     port: 55553,
@@ -48,6 +49,7 @@ function normalize(saved) {
     windowEnd: saved?.windowEnd || '',
     vtKey: saved?.vtKey || '',
     abuseKey: saved?.abuseKey || '',
+    mcpServers: Array.isArray(saved?.mcpServers) ? saved.mcpServers : [],
     msf: { ...DEFAULTS.msf, ...(saved?.msf || {}) },
   };
 }

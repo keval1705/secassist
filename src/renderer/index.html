@@ -47,6 +47,7 @@
         <button id="embedBtn" class="btn btn-tool">Embeddings</button>
         <button id="promptsBtn" class="btn btn-tool">Prompts</button>
         <button id="notesBtn" class="btn btn-tool">Notes</button>
+        <button id="mcpBtn" class="btn btn-tool">MCP servers</button>
       </div>
 
       <div class="section-label">Recon &amp; attack</div>
@@ -232,6 +233,26 @@
       <p class="modal-note">Pick the base metrics; the score and vector update live.</p>
       <div id="cvssMetrics" class="cvss-metrics"></div>
       <div id="cvssResult" class="cvss-result"></div>
+    </div>
+  </div>
+
+  <div id="mcpModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>External MCP servers</h2>
+        <button id="closeMcpBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Connect free/open-source MCP tool servers (Semgrep, Burp, Shodan, nmap…). In Agent mode the model can then call their tools. Each runs as a local process — only add servers you trust. Commands run on your machine.</p>
+      <div id="mcpList" class="mcp-list"></div>
+      <h3 class="settings-sub">Add a server</h3>
+      <label class="field"><span>Name (short id)</span><input id="mcpName" type="text" placeholder="semgrep"></label>
+      <label class="field"><span>Command</span><input id="mcpCommand" type="text" placeholder="uvx  (or npx, docker, python…)"></label>
+      <label class="field"><span>Arguments (space-separated)</span><input id="mcpArgs" type="text" placeholder="semgrep-mcp"></label>
+      <div class="settings-actions">
+        <button id="mcpSaveBtn" class="btn btn-primary">Save &amp; connect</button>
+        <button id="mcpReconnectBtn" class="btn">Reconnect all</button>
+        <span id="mcpResult" class="ssh-test"></span>
+      </div>
     </div>
   </div>
 

@@ -188,6 +188,11 @@ ipcMain.handle('kali:run', async (event, { command, expect }) => {
       result.privesc = privesc.summarize(findings);
     }
   }
+  // CVE enrichment: match detected service versions in the output against the offline CVE DB
+  const cves = require('./cveEnrich').enrichText(combined);
+  if (cves.length) {
+    result.cves = cves;
+  }
   return result;
 });
 
@@ -213,6 +218,47 @@ ipcMain.handle('jobs:cancel', (event, { jobId }) => jobs.cancelJob(jobId));
 
 // Offline MITRE ATT&CK technique reference
 ipcMain.handle('mitre:list', () => require('./mitre').TECHNIQUES);
+
+// Offline CVE enrichment (match a product/version or scan text)
+ipcMain.handle('cve:enrich', (event, { text, product, version }) => {
+  const cveEnrich = require('./cveEnrich');
+  return text ? cveEnrich.enrichText(text) : cveEnrich.lookup({ product, version });
+});
+
+// OWASP WSTG methodology checklist
+ipcMain.handle('methodology:list', () => require('./methodology').WSTG);
+
+// Build a pentest report (markdown + html + csv) from current jobs/loot findings
+ipcMain.handle('report:generate', (event, { title, operator } = {}) => {
+  const reportBuilder = require('./reportBuilder');
+  const assets = require('./assets');
+  const inventory = assets.aggregate(jobs.listJobs(500));
+  const findings = inventory.vulns.map((v) => ({
+    title: v.title,
+    severity: v.severity,
+    confidence: v.confidence,
+    asset: v.asset,
+    evidence: v.evidence,
+    cve: v.cve,
+    source: v.source,
+    remediation: v.cve ? `Patch/upgrade the affected component (${v.cve}).` : 'Review and remediate per the evidence.',
+  }));
+  const data = {
+    title: title || 'SecAssist Assessment Report',
+    target: inventory.hosts.map((h) => h.host).join(', ') || 'N/A',
+    operator: operator || 'SecAssist',
+    date: new Date().toISOString().slice(0, 10),
+    findings,
+    hosts: inventory.hosts,
+    summary: assets.summary(inventory),
+  };
+  return {
+    markdown: reportBuilder.buildMarkdown(data),
+    html: reportBuilder.buildHtml(data),
+    csv: reportBuilder.buildCsv(findings),
+    counts: { findings: findings.length, hosts: inventory.hosts.length },
+  };
+});
 
 // Attack-surface inventory aggregated from executed jobs (no external data)
 ipcMain.handle('assets:get', () => {
@@ -372,7 +418,7 @@ ipcMain.handle('rag:ingest', async () => {
   return rag.ingestFolder(picked.filePaths[0]);
 });
 
-ipcMain.handle('report:save', async (event, { markdown, html, defaultName }) => {
+ipcMain.handle('report:save', async (event, { markdown, html, csv, defaultName }) => {
   const picked = await dialog.showSaveDialog(mainWindow, {
     defaultPath: defaultName,
     filters: [{ name: 'Markdown', extensions: ['md'] }],
@@ -381,20 +427,41 @@ ipcMain.handle('report:save', async (event, { markdown, html, defaultName }) => 
     return { canceled: true };
   }
   const mdPath = picked.filePath;
+  const base = mdPath.replace(/\.md$/i, '');
   fs.writeFileSync(mdPath, markdown);
 
+  // Sidecar HTML + CSV next to the Markdown
+  let htmlPath = null;
+  let csvPath = null;
+  if (html) {
+    htmlPath = `${base}.html`;
+    try {
+      fs.writeFileSync(htmlPath, html);
+    } catch (err) {
+      htmlPath = null;
+    }
+  }
+  if (csv) {
+    csvPath = `${base}.csv`;
+    try {
+      fs.writeFileSync(csvPath, csv);
+    } catch (err) {
+      csvPath = null;
+    }
+  }
+
   // PDF via an offscreen window → printToPDF (no external dependency)
-  let pdfPath = mdPath.replace(/\.md$/i, '') + '.pdf';
+  let pdfPath = `${base}.pdf`;
   try {
     const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html || markdown));
     const pdf = await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
     fs.writeFileSync(pdfPath, pdf);
     win.destroy();
   } catch (err) {
     pdfPath = null;
   }
-  return { mdPath, pdfPath };
+  return { mdPath, pdfPath, htmlPath, csvPath };
 });
 
 ipcMain.handle('pivot:generate', (event, { tool, lhost, lport, targetNet }) =>

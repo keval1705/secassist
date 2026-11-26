@@ -51,12 +51,14 @@ const el = {
   assetsBtn: document.getElementById('assetsBtn'),
   topoBtn: document.getElementById('topoBtn'),
   threatBtn: document.getElementById('threatBtn'),
+  checklistBtn: document.getElementById('checklistBtn'),
   paletteBtn: document.getElementById('paletteBtn'),
   dashboardView: document.getElementById('dashboardView'),
   execView: document.getElementById('execView'),
   assetView: document.getElementById('assetView'),
   topoView: document.getElementById('topoView'),
   threatView: document.getElementById('threatView'),
+  checklistView: document.getElementById('checklistView'),
   messagesView: document.getElementById('messages'),
   kaliBadge: document.getElementById('kaliBadge'),
   kaliBadgeText: document.getElementById('kaliBadgeText'),
@@ -488,11 +490,17 @@ async function runToolCall(call) {
     const result = await api.runOnKali(command, args.expect);
     const out = [result.stdout, result.stderr].filter(Boolean).join('\n').trim() || '(no output)';
     renderCommandResult({ command, result, out });
+    if (result.cves?.length) {
+      renderToolNote(`🛡️ ${result.cves.length} known CVE(s) matched: ${result.cves.map((c) => `${c.cve} [${c.severity}]`).join(', ')}`);
+    }
     logEngage({ type: 'command', command, target: result.target || state.sshTarget, code: result.code, output: out });
     // Verification verdict guides the agent to proceed or fall back
     const verdict = result.verdict ? `\nVERDICT: ${result.verdict.toUpperCase()} (${result.verdictReason}). If FAILED, try a fallback.` : '';
     const privesc = result.privesc ? `\n${result.privesc}` : '';
-    return `exit ${result.code}\n${out.slice(0, 6000)}${verdict}${privesc}`;
+    const cves = result.cves?.length
+      ? `\nKNOWN CVEs (offline DB) for detected versions: ${result.cves.map((c) => `${c.cve} [${c.severity}] ${c.summary}`).join('; ')}`
+      : '';
+    return `exit ${result.code}\n${out.slice(0, 6000)}${verdict}${privesc}${cves}`;
   }
 
   if (name === 'msf_console') {
@@ -1114,21 +1122,29 @@ function reportHtml(markdown) {
 }
 
 el.reportBtn.addEventListener('click', async () => {
-  if (!state.engagement.length) {
-    setStatus('Nothing to report yet — run something first');
+  // Structured, findings-based report (CVE-enriched) built from executed jobs/scans
+  const gen = await api.generateReport({ title: 'SecAssist Assessment Report' });
+  if (!gen.counts.findings && !state.engagement.length) {
+    setStatus('Nothing to report yet — run a scan or a command first');
     return;
   }
-  const markdown = buildReportMarkdown();
+  // Append the command narrative (engagement log) when present
+  let markdown = gen.markdown;
+  if (state.engagement.length) {
+    markdown += `\n\n---\n\n${buildReportMarkdown()}`;
+  }
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const result = await api.saveReport({
     markdown,
-    html: reportHtml(markdown),
+    html: gen.html,
+    csv: gen.csv,
     defaultName: `secassist-report-${stamp}.md`,
   });
   if (result?.canceled) {
     return;
   }
-  setStatus(`Report saved: ${result.mdPath}${result.pdfPath ? ' + PDF' : ''}`);
+  const extra = [result.pdfPath && 'PDF', result.htmlPath && 'HTML', result.csvPath && 'CSV'].filter(Boolean).join(' + ');
+  setStatus(`Report saved: ${result.mdPath}${extra ? ` + ${extra}` : ''} · ${gen.counts.findings} findings`);
 });
 
 el.importScanBtn.addEventListener('click', async () => {
@@ -1280,8 +1296,67 @@ function switchView(name) {
   el.assetView.classList.toggle('view-active', name === 'assets');
   el.topoView.classList.toggle('view-active', name === 'topology');
   el.threatView.classList.toggle('view-active', name === 'threat');
+  el.checklistView.classList.toggle('view-active', name === 'checklist');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// OWASP WSTG methodology checklist — tested-state remembered per machine
+function loadChecklistState() {
+  try {
+    return JSON.parse(localStorage.getItem('secassist-checklist') || '{}') || {};
+  } catch (err) {
+    return {};
+  }
+}
+
+async function openChecklist() {
+  switchView('checklist');
+  const wstg = await api.getMethodology();
+  const checked = loadChecklistState();
+  const total = wstg.reduce((sum, cat) => sum + (cat.items?.length || 0), 0);
+  const done = Object.values(checked).filter(Boolean).length;
+  el.checklistView.replaceChildren();
+
+  const header = document.createElement('div');
+  header.className = 'dash-header';
+  const h1 = document.createElement('h1');
+  h1.textContent = 'Testing Checklist (OWASP WSTG)';
+  const sub = document.createElement('p');
+  sub.className = 'dash-sub';
+  sub.textContent = `${done} / ${total} tests marked done — progress saved automatically.`;
+  header.append(h1, sub);
+  el.checklistView.appendChild(header);
+
+  for (const cat of wstg) {
+    const section = document.createElement('div');
+    section.className = 'dash-section';
+    const ch = document.createElement('h2');
+    ch.textContent = `${cat.name} (${cat.items?.length || 0})`;
+    section.appendChild(ch);
+    for (const item of cat.items || []) {
+      const row = document.createElement('label');
+      row.className = 'check-row';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = Boolean(checked[item.id]);
+      box.addEventListener('change', () => {
+        const state2 = loadChecklistState();
+        state2[item.id] = box.checked;
+        try {
+          localStorage.setItem('secassist-checklist', JSON.stringify(state2));
+        } catch (err) {
+          // ignore storage failure
+        }
+        sub.textContent = `${Object.values(state2).filter(Boolean).length} / ${total} tests marked done — progress saved automatically.`;
+      });
+      const label = document.createElement('span');
+      label.textContent = `${item.id} · ${item.name}`;
+      row.append(box, label);
+      section.appendChild(row);
+    }
+    el.checklistView.appendChild(section);
+  }
 }
 
 // Network topology from real scan inventory
@@ -1400,6 +1475,7 @@ el.consoleBtn.addEventListener('click', openConsole);
 el.assetsBtn.addEventListener('click', openAssets);
 el.topoBtn.addEventListener('click', openTopology);
 el.threatBtn.addEventListener('click', openThreatIntel);
+el.checklistBtn.addEventListener('click', openChecklist);
 el.jobsBtn.addEventListener('click', openConsole);
 
 // Command palette (Ctrl+K) — actions are rebuilt fresh each open
@@ -1410,6 +1486,8 @@ function paletteItems() {
     { id: 'view-assets', label: 'Open Attack Surface', hint: 'View', run: openAssets },
     { id: 'view-topo', label: 'Open Network Topology', hint: 'View', run: openTopology },
     { id: 'view-threat', label: 'Open Threat Intelligence', hint: 'View', run: openThreatIntel },
+    { id: 'view-checklist', label: 'Open Testing Checklist', hint: 'View', run: openChecklist },
+    { id: 'act-report', label: 'Generate report', hint: 'Action', run: () => el.reportBtn.click() },
     { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
     { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
     { id: 'act-models', label: 'Manage models', hint: 'Action', run: openModels },

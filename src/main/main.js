@@ -228,6 +228,36 @@ ipcMain.handle('cve:enrich', (event, { text, product, version }) => {
 // OWASP WSTG methodology checklist
 ipcMain.handle('methodology:list', () => require('./methodology').WSTG);
 
+// CIS hardening checklist (defensive)
+ipcMain.handle('cis:list', () => require('./cis').CIS);
+
+// Payload library (authorized test payloads)
+ipcMain.handle('payloads:list', () => require('./payloads').PAYLOADS);
+
+// CVSS v3.1 base score calculator
+ipcMain.handle('cvss:score', (event, metrics) => require('./cvss').score(metrics || {}));
+ipcMain.handle('cvss:metrics', () => require('./cvss').METRICS);
+
+// Per-project engagement notes (plain markdown on the data drive)
+function notesPath() {
+  return path.join(config.workDir(), 'notes.md');
+}
+ipcMain.handle('notes:get', () => {
+  try {
+    return fs.readFileSync(notesPath(), 'utf8');
+  } catch (err) {
+    return '';
+  }
+});
+ipcMain.handle('notes:save', (event, { text }) => {
+  try {
+    fs.writeFileSync(notesPath(), String(text || ''));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
 // Custom per-mode system-prompt editor
 ipcMain.handle('prompts:list', () => require('./promptOverrides').listPrompts());
 ipcMain.handle('prompts:save', (event, { modeId, prompt }) => {

@@ -45,6 +45,14 @@ const el = {
   importReportBtn: document.getElementById('importReportBtn'),
   lootBtn: document.getElementById('lootBtn'),
   jobsBtn: document.getElementById('jobsBtn'),
+  payloadsBtn: document.getElementById('payloadsBtn'),
+  cvssBtn: document.getElementById('cvssBtn'),
+  hardeningBtn: document.getElementById('hardeningBtn'),
+  payloadView: document.getElementById('payloadView'),
+  cvssModal: document.getElementById('cvssModal'),
+  closeCvssBtn: document.getElementById('closeCvssBtn'),
+  cvssMetrics: document.getElementById('cvssMetrics'),
+  cvssResult: document.getElementById('cvssResult'),
   jobBar: document.getElementById('jobBar'),
   jobBarText: document.getElementById('jobBarText'),
   jobCancelBtn: document.getElementById('jobCancelBtn'),
@@ -132,6 +140,12 @@ const el = {
   savePromptBtn: document.getElementById('savePromptBtn'),
   resetPromptBtn: document.getElementById('resetPromptBtn'),
   promptResult: document.getElementById('promptResult'),
+  notesBtn: document.getElementById('notesBtn'),
+  notesModal: document.getElementById('notesModal'),
+  closeNotesBtn: document.getElementById('closeNotesBtn'),
+  notesText: document.getElementById('notesText'),
+  saveNotesBtn: document.getElementById('saveNotesBtn'),
+  notesResult: document.getElementById('notesResult'),
   addModelRepo: document.getElementById('addModelRepo'),
   addModelFile: document.getElementById('addModelFile'),
   addModelName: document.getElementById('addModelName'),
@@ -1349,8 +1363,95 @@ function switchView(name) {
   el.threatView.classList.toggle('view-active', name === 'threat');
   el.checklistView.classList.toggle('view-active', name === 'checklist');
   el.workflowViewEl.classList.toggle('view-active', name === 'workflow');
+  el.payloadView.classList.toggle('view-active', name === 'payloads');
   el.messagesView.classList.toggle('hidden', !chat);
   document.querySelector('.composer').classList.toggle('hidden', !chat);
+}
+
+// Payload library — categories + copy-to-clipboard
+async function openPayloads() {
+  switchView('payloads');
+  const payloads = await api.getPayloads();
+  el.payloadView.replaceChildren();
+  const header = document.createElement('div');
+  header.className = 'dash-header';
+  const h1 = document.createElement('h1');
+  h1.textContent = 'Payload library';
+  const sub = document.createElement('p');
+  sub.className = 'dash-sub';
+  sub.textContent = 'Standard test payloads for authorized testing — click any to copy.';
+  header.append(h1, sub);
+  el.payloadView.appendChild(header);
+
+  const cats = [...new Set(payloads.map((p) => p.category))];
+  for (const cat of cats) {
+    const section = document.createElement('div');
+    section.className = 'dash-section';
+    const ch = document.createElement('h2');
+    ch.textContent = cat;
+    section.appendChild(ch);
+    for (const p of payloads.filter((x) => x.category === cat)) {
+      const row = document.createElement('div');
+      row.className = 'payload-row';
+      const code = document.createElement('code');
+      code.className = 'payload-code';
+      code.textContent = p.payload;
+      const label = document.createElement('span');
+      label.className = 'payload-note';
+      label.textContent = `${p.label}${p.note ? ' — ' + p.note : ''}`;
+      const copy = document.createElement('button');
+      copy.className = 'btn payload-copy';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(p.payload).then(() => {
+          copy.textContent = 'Copied';
+          setTimeout(() => { copy.textContent = 'Copy'; }, 1000);
+        });
+      });
+      row.append(code, label, copy);
+      section.appendChild(row);
+    }
+    el.payloadView.appendChild(section);
+  }
+}
+
+// CVSS v3.1 calculator modal — live score from dropdowns
+async function openCvss() {
+  const meta = await api.cvssMetrics();
+  el.cvssMetrics.replaceChildren();
+  const picks = {};
+  const recompute = async () => {
+    const r = await api.cvssScore(picks);
+    el.cvssResult.textContent = `Base ${r.base} · ${r.severity}`;
+    el.cvssResult.className = `cvss-result sev-${(r.severity || '').toLowerCase()}`;
+    el.cvssResult.title = r.vector;
+    el.cvssResult.dataset.vector = r.vector;
+  };
+  for (const key of Object.keys(meta)) {
+    const wrap = document.createElement('label');
+    wrap.className = 'field';
+    const span = document.createElement('span');
+    span.textContent = meta[key].name;
+    const sel = document.createElement('select');
+    sel.className = 'model-select';
+    for (const opt of meta[key].options) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      sel.appendChild(o);
+    }
+    picks[key] = meta[key].options[0]?.value;
+    sel.addEventListener('change', () => { picks[key] = sel.value; recompute(); });
+    wrap.append(span, sel);
+    el.cvssMetrics.appendChild(wrap);
+  }
+  const vectorBtn = document.createElement('button');
+  vectorBtn.className = 'btn';
+  vectorBtn.textContent = 'Copy vector';
+  vectorBtn.addEventListener('click', () => navigator.clipboard.writeText(el.cvssResult.dataset.vector || ''));
+  el.cvssMetrics.appendChild(vectorBtn);
+  await recompute();
+  el.cvssModal.classList.remove('hidden');
 }
 
 // Workflow builder — runs the chosen step sequence on Kali, step by step
@@ -1386,33 +1487,33 @@ async function openWorkflow() {
 }
 
 // OWASP WSTG methodology checklist — tested-state remembered per machine
-function loadChecklistState() {
+function loadCheckState(storeKey) {
   try {
-    return JSON.parse(localStorage.getItem('secassist-checklist') || '{}') || {};
+    return JSON.parse(localStorage.getItem(storeKey) || '{}') || {};
   } catch (err) {
     return {};
   }
 }
 
-async function openChecklist() {
+// Shared renderer for the WSTG + CIS checklists (separate saved state per storeKey)
+function renderChecklist({ data, title, storeKey }) {
   switchView('checklist');
-  const wstg = await api.getMethodology();
-  const checked = loadChecklistState();
-  const total = wstg.reduce((sum, cat) => sum + (cat.items?.length || 0), 0);
+  const checked = loadCheckState(storeKey);
+  const total = data.reduce((sum, cat) => sum + (cat.items?.length || 0), 0);
   const done = Object.values(checked).filter(Boolean).length;
   el.checklistView.replaceChildren();
 
   const header = document.createElement('div');
   header.className = 'dash-header';
   const h1 = document.createElement('h1');
-  h1.textContent = 'Testing Checklist (OWASP WSTG)';
+  h1.textContent = title;
   const sub = document.createElement('p');
   sub.className = 'dash-sub';
-  sub.textContent = `${done} / ${total} tests marked done — progress saved automatically.`;
+  sub.textContent = `${done} / ${total} marked done — progress saved automatically.`;
   header.append(h1, sub);
   el.checklistView.appendChild(header);
 
-  for (const cat of wstg) {
+  for (const cat of data) {
     const section = document.createElement('div');
     section.className = 'dash-section';
     const ch = document.createElement('h2');
@@ -1425,14 +1526,14 @@ async function openChecklist() {
       box.type = 'checkbox';
       box.checked = Boolean(checked[item.id]);
       box.addEventListener('change', () => {
-        const state2 = loadChecklistState();
-        state2[item.id] = box.checked;
+        const next = loadCheckState(storeKey);
+        next[item.id] = box.checked;
         try {
-          localStorage.setItem('secassist-checklist', JSON.stringify(state2));
+          localStorage.setItem(storeKey, JSON.stringify(next));
         } catch (err) {
           // ignore storage failure
         }
-        sub.textContent = `${Object.values(state2).filter(Boolean).length} / ${total} tests marked done — progress saved automatically.`;
+        sub.textContent = `${Object.values(next).filter(Boolean).length} / ${total} marked done — progress saved automatically.`;
       });
       const label = document.createElement('span');
       label.textContent = `${item.id} · ${item.name}`;
@@ -1441,6 +1542,14 @@ async function openChecklist() {
     }
     el.checklistView.appendChild(section);
   }
+}
+
+async function openChecklist() {
+  renderChecklist({ data: await api.getMethodology(), title: 'Testing Checklist (OWASP WSTG)', storeKey: 'secassist-checklist' });
+}
+
+async function openHardening() {
+  renderChecklist({ data: await api.getCis(), title: 'Hardening Checklist (CIS)', storeKey: 'secassist-hardening' });
 }
 
 // Network topology from real scan inventory
@@ -1562,6 +1671,10 @@ el.topoBtn.addEventListener('click', openTopology);
 el.threatBtn.addEventListener('click', openThreatIntel);
 el.checklistBtn.addEventListener('click', openChecklist);
 el.workflowBtn.addEventListener('click', openWorkflow);
+el.payloadsBtn.addEventListener('click', openPayloads);
+el.cvssBtn.addEventListener('click', openCvss);
+el.hardeningBtn.addEventListener('click', openHardening);
+el.closeCvssBtn.addEventListener('click', () => el.cvssModal.classList.add('hidden'));
 el.jobsBtn.addEventListener('click', openConsole);
 
 // Command palette (Ctrl+K) — actions are rebuilt fresh each open
@@ -1574,8 +1687,13 @@ function paletteItems() {
     { id: 'view-threat', label: 'Open Threat Intelligence', hint: 'View', run: openThreatIntel },
     { id: 'view-checklist', label: 'Open Testing Checklist', hint: 'View', run: openChecklist },
     { id: 'view-workflow', label: 'Open Workflow builder', hint: 'View', run: openWorkflow },
+    { id: 'view-payloads', label: 'Open Payload library', hint: 'View', run: openPayloads },
+    { id: 'view-hardening', label: 'Open Hardening checklist', hint: 'View', run: openHardening },
+    { id: 'act-cvss', label: 'CVSS calculator', hint: 'Action', run: openCvss },
     { id: 'act-report', label: 'Generate report', hint: 'Action', run: () => el.reportBtn.click() },
     { id: 'act-prompts', label: 'Edit mode prompts', hint: 'Action', run: openPrompts },
+    { id: 'act-notes', label: 'Open engagement notes', hint: 'Action', run: openNotes },
+    { id: 'act-export', label: 'Export chat to Markdown', hint: 'Action', run: exportChat },
     { id: 'act-settings', label: 'Open Kali SSH settings', hint: 'Action', run: openSettings },
     { id: 'act-health', label: 'Check Kali connection', hint: 'Action', run: () => el.kaliBadge.click() },
     { id: 'act-models', label: 'Manage models', hint: 'Action', run: openModels },
@@ -1890,6 +2008,36 @@ function showPrompt(modeId) {
   }
   el.promptText.value = p.prompt;
   el.promptCustomTag.textContent = p.isCustom ? 'Prompt (customized)' : 'Prompt (default)';
+}
+
+// ---------- Engagement notes ----------
+async function openNotes() {
+  el.notesText.value = await api.getNotes();
+  el.notesResult.textContent = '';
+  el.notesModal.classList.remove('hidden');
+}
+el.notesBtn.addEventListener('click', openNotes);
+el.closeNotesBtn.addEventListener('click', () => el.notesModal.classList.add('hidden'));
+el.saveNotesBtn.addEventListener('click', async () => {
+  const r = await api.saveNotes(el.notesText.value);
+  el.notesResult.textContent = r?.ok ? 'Saved ✓' : (r?.error || 'Save failed');
+});
+
+// Export the current chat transcript to a Markdown file
+async function exportChat() {
+  if (!state.history.length) {
+    toast('Nothing to export yet', 'err');
+    return;
+  }
+  const lines = [`# SecAssist chat — ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`, ''];
+  for (const m of state.history) {
+    lines.push(`## ${m.role === 'user' ? 'You' : 'Assistant'}`, '', String(m.content || ''), '');
+  }
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const r = await api.saveReport({ markdown: lines.join('\n'), defaultName: `secassist-chat-${stamp}.md` });
+  if (!r?.canceled) {
+    setStatus(`Chat exported: ${r.mdPath}`);
+  }
 }
 
 el.promptsBtn.addEventListener('click', openPrompts);

@@ -45,6 +45,7 @@
         <button id="ragBtn" class="btn btn-tool">RAG data</button>
         <button id="embedBtn" class="btn btn-tool">Embeddings</button>
         <button id="promptsBtn" class="btn btn-tool">Prompts</button>
+        <button id="notesBtn" class="btn btn-tool">Notes</button>
       </div>
 
       <div class="section-label">Recon &amp; attack</div>
@@ -63,6 +64,9 @@
       <div class="btn-grid">
         <button id="lootBtn" class="btn btn-tool">Loot</button>
         <button id="jobsBtn" class="btn btn-tool">Jobs</button>
+        <button id="payloadsBtn" class="btn btn-tool">Payloads</button>
+        <button id="cvssBtn" class="btn btn-tool">CVSS</button>
+        <button id="hardeningBtn" class="btn btn-tool">Hardening</button>
         <button id="rulesBtn" class="btn btn-tool">Rules</button>
         <button id="reportBtn" class="btn btn-tool">Report</button>
         <button id="auditBtn" class="btn btn-tool">Audit log</button>
@@ -103,6 +107,7 @@
       <section id="threatView" class="view"></section>
       <section id="checklistView" class="view"></section>
       <section id="workflowView" class="view"></section>
+      <section id="payloadView" class="view"></section>
 
       <section id="messages" class="messages">
         <div id="emptyState" class="empty">
@@ -209,6 +214,33 @@
         <button id="savePromptBtn" class="btn btn-primary">Save</button>
         <button id="resetPromptBtn" class="btn btn-danger">Reset to default</button>
         <span id="promptResult" class="ssh-test"></span>
+      </div>
+    </div>
+  </div>
+
+  <div id="cvssModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>CVSS v3.1 calculator</h2>
+        <button id="closeCvssBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Pick the base metrics; the score and vector update live.</p>
+      <div id="cvssMetrics" class="cvss-metrics"></div>
+      <div id="cvssResult" class="cvss-result"></div>
+    </div>
+  </div>
+
+  <div id="notesModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Engagement notes</h2>
+        <button id="closeNotesBtn" class="chip-x" title="Close">×</button>
+      </div>
+      <p class="modal-note">Free-form notes for this project (saved to the data drive). Markdown works.</p>
+      <label class="field"><span>Notes</span><textarea id="notesText" rows="16" spellcheck="false"></textarea></label>
+      <div class="settings-actions">
+        <button id="saveNotesBtn" class="btn btn-primary">Save</button>
+        <span id="notesResult" class="ssh-test"></span>
       </div>
     </div>
   </div>
